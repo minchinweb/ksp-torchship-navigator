@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Targets the .NET runtime KSP 1.12 uses (Unity 2019.4, Mono). -->
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>BrachistochroneNavigator</AssemblyName>
+    <RootNamespace>BrachistochroneNavigator</RootNamespace>
+    <!-- KSP's own mscorlib/System come from the game install, not the SDK. -->
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Clean development copy of KSP 1.12.5 (see docs/DESIGN.md). Never the live modded install. -->
+    <KspDevCopy Condition="'$(KspDevCopy)' == ''">D:\KSP-dev-stock</KspDevCopy>
+    <KspManaged>$(KspDevCopy)\KSP_x64_Data\Managed</KspManaged>
+    <ModGameData>$(KspDevCopy)\GameData\BrachistochroneNavigator</ModGameData>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="mscorlib">
+      <HintPath>$(KspManaged)\mscorlib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System">
+      <HintPath>$(KspManaged)\System.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.Core">
+      <HintPath>$(KspManaged)\System.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(KspManaged)\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(KspManaged)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(KspManaged)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Compile the solver's source into this assembly, so KSP does not need netstandard.dll at runtime. -->
+    <Compile Include="..\..\src\BrachistochroneSolver\*.cs" Link="Solver\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="DeployToDevCopy" AfterTargets="Build">
+    <MakeDir Directories="$(ModGameData)\Plugins" />
+    <Copy SourceFiles="$(OutDir)$(AssemblyName).dll" DestinationFolder="$(ModGameData)\Plugins" />
+  </Target>
+
+</Project>
