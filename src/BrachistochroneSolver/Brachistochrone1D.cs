@@ -13,7 +13,7 @@ namespace BrachistochroneSolver
         /// Solves the burn from the current state to rest at the target.
         /// </summary>
         /// <param name="distance">Remaining distance to the target (m), at least 0.</param>
-        /// <param name="v0">Current speed toward the target (m/s), at least 0.</param>
+        /// <param name="v0">Current speed toward the target (m/s). Negative means moving away; the ship then accelerates toward the target first.</param>
         /// <param name="accel">Maximum acceleration magnitude (m/s²), greater than 0.</param>
         /// <param name="flipDuration">Time needed to turn around (s), at least 0.</param>
         public static BurnPlan Solve(double distance, double v0, double accel, double flipDuration)
@@ -72,7 +72,6 @@ namespace BrachistochroneSolver
         private static void ValidateInputs(double distance, double speed, double accel, double flipDuration)
         {
             if (distance < 0.0) throw new ArgumentOutOfRangeException(nameof(distance), "Distance must be non-negative.");
-            if (speed < 0.0) throw new ArgumentOutOfRangeException(nameof(speed), "Speed toward the target must be non-negative.");
             if (!(accel > 0.0)) throw new ArgumentOutOfRangeException(nameof(accel), "Acceleration must be positive.");
             if (flipDuration < 0.0) throw new ArgumentOutOfRangeException(nameof(flipDuration), "Flip duration must be non-negative.");
         }

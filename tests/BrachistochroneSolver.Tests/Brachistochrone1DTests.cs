@@ -116,6 +116,20 @@ namespace BrachistochroneSolver.Tests
         }
 
         [Fact]
+        public void MovingAway_AccelerationTowardTargetComesFirst()
+        {
+            // Speed of -100 m/s means moving away from the target: the peak must still be reached.
+            double distance = 50000.0;
+            double v0 = -100.0;
+            double accel = OneG;
+            var plan = Brachistochrone1D.Solve(distance, v0, accel, 0.0);
+
+            Assert.True(plan.Feasible);
+            Assert.True(plan.FlipStart > 0.0);
+            Assert.Equal(distance, DistanceCovered(plan, v0, accel), 6);
+        }
+
+        [Fact]
         public void ZeroAcceleration_Throws()
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => Brachistochrone1D.Solve(100.0, 0.0, 0.0, 0.0));
