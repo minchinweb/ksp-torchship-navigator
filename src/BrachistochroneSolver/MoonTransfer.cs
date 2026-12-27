@@ -29,5 +29,20 @@ namespace BrachistochroneSolver
                 accel,
                 flipDuration);
         }
+
+        /// <summary>
+        /// Same transfer, planned in 3-D so the moons' sideways relative velocity is cancelled.
+        /// The flip is not modelled: steering is continuous.
+        /// </summary>
+        public static Arrival3DSolution Solve3D(
+            State shipRelativeToOrigin,
+            ITrajectory origin,
+            ITrajectory target,
+            double startTime,
+            double accel)
+        {
+            State shipInParent = Frames.ToParent(shipRelativeToOrigin, origin, startTime);
+            return ArrivalSolver3D.Solve(shipInParent, startTime, target, accel);
+        }
     }
 }
