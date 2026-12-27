@@ -1,17 +1,75 @@
+using KSP.UI.Screens;
 using UnityEngine;
 
 namespace BrachistochroneNavigator
 {
     /// <summary>
-    /// Scaffold addon. Loads in flight scenes and logs once, so the build and deployment can be checked
-    /// before any planner UI exists. Real behaviour is added in milestone 5.
+    /// Flight-scene addon. Adds a button to the stock application launcher (toolbar) that opens
+    /// the planner window.
     /// </summary>
     [KSPAddon(KSPAddon.Startup.Flight, false)]
     public class BrachistochroneNavigatorAddon : MonoBehaviour
     {
+        private readonly PlannerWindow _window = new PlannerWindow();
+        private ApplicationLauncherButton _button;
+
         private void Start()
         {
-            Debug.Log("[BrachistochroneNavigator] loaded (scaffold)");
+            GameEvents.onGUIApplicationLauncherReady.Add(AddButton);
+            if (ApplicationLauncher.Ready)
+            {
+                AddButton();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            GameEvents.onGUIApplicationLauncherReady.Remove(AddButton);
+            if (_button != null && ApplicationLauncher.Instance != null)
+            {
+                ApplicationLauncher.Instance.RemoveModApplication(_button);
+            }
+        }
+
+        private void AddButton()
+        {
+            if (_button != null || !ApplicationLauncher.Ready) return;
+
+            _button = ApplicationLauncher.Instance.AddModApplication(
+                ShowWindow,
+                HideWindow,
+                null,
+                null,
+                null,
+                null,
+                ApplicationLauncher.AppScenes.FLIGHT,
+                MakeIcon());
+        }
+
+        private void ShowWindow()
+        {
+            _window.Visible = true;
+        }
+
+        private void HideWindow()
+        {
+            _window.Visible = false;
+        }
+
+        private void OnGUI()
+        {
+            _window.Draw();
+        }
+
+        private static Texture2D MakeIcon()
+        {
+            // Placeholder icon: a plain orange square until real art exists.
+            var texture = new Texture2D(38, 38, TextureFormat.ARGB32, false);
+            Color[] pixels = new Color[38 * 38];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = new Color(1.0f, 0.55f, 0.1f, 1.0f);
+            texture.SetPixels(pixels);
+            texture.Apply();
+            return texture;
         }
     }
 }
