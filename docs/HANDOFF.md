@@ -6,7 +6,7 @@ Written 2026-12-27, updated 2026-12-28 after the first flights in KSP. Read this
 
 The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachistochrone") burns: thrust all the way, flip near the middle, arrive at matching speed.
 
-- **Solver** (`src/`, plain C#): works. All 140 tests passed in the last full run.
+- **Solver** (`src/`, plain C#): works. All 144 tests passed in the last full run.
 - **Mod** (`mod/`): builds with no warnings and flies in KSP. See "Tested in KSP" below for what has and has not been checked there.
 - **Autopilot**: partly. SAS in Target mode follows the burn, and the mod sets the thrust, also in the climb, the flip and the landing. The user sets SAS to Target, and opens the throttle to start.
 
@@ -65,11 +65,12 @@ Without KSP's DLLs the mod cannot be compiled, so avoid editing `mod/` there. Th
 
 In this order. Each ends in a test.
 
-1. **Arrive already falling.** The burn to a landing site ends at rest, 71 km above Kerbin, and the fall takes about 4 of the 16 minutes of a trip. End it moving down at several hundred m/s instead. A curved entry (a "reverse J-turn") could come later, but the planner would then need air. *Check:* the simulated trip plus descent is minutes shorter, and lands as softly.
-2. **Stand-off distance** for vessel targets, which plans now meet exactly. *Check:* never closer than the chosen distance.
-3. **Spirals to a vessel**, for weak engines. The spiral must end where the vessel is at that time. *Check:* a 0.1 G rendezvous in low Kerbin orbit from the Mun.
+1. **Launch to low orbit with ordinary rockets.** Below about 5 G there is no plan from the pad. Start it with the upward speed of the climb, not at rest. *Check:* a plan at 1.5 G.
+2. **Arrive already falling.** The burn to a landing site ends at rest, 71 km above Kerbin, and the fall takes about 4 of the 16 minutes of a trip. End it moving down at several hundred m/s instead. A curved entry (a "reverse J-turn") could come later, but the planner would then need air. *Check:* the simulated trip plus descent is minutes shorter, and lands as softly.
+3. **Stand-off distance** for vessel targets, which plans now meet exactly. *Check:* never closer than the chosen distance.
+4. **Spirals to a vessel**, for weak engines. The spiral must end where the vessel is at that time. *Check:* a 0.1 G rendezvous in low Kerbin orbit from the Mun.
 
-Later, or with KSP: autopilot, planned path on the map, search for the best departure day, a cheaper launch to low orbit (the fastest one takes 8 km/s, a usual one 3.4).
+Later, or with KSP: autopilot, planned path on the map, search for the best departure day.
 
 ## Suspected bugs, not confirmed
 
@@ -86,13 +87,14 @@ Later, or with KSP: autopilot, planned path on the map, search for the best depa
 | Minmus orbit to Kerbin, 9 G, 25 min | 100 km | 99.61 x 109.47 km (about 7 m/s off) |
 | Launch pad to the Mun's surface, 9 G, 16 min | waypoint | 11 m away, then 1 m with the fixes since |
 | The Mun's surface to the launch pad, 9 G, 16 min | waypoint | 81 m away, then 3 m with the fixes since |
-| Launch pad to low Kerbin orbit, 9 G, 4 min, no warp | 100 km | 99.22 x 100.07 km |
+| Launch pad to low Kerbin orbit, 9 G, 4 min, no warp | 100 km | 99.22 x 100.07 km, by a long detour west |
 
 - Works: planning (under 5 s), SAS following the burn and the flip, throttling down in the flip, holding thrust, corrections, cutting the engine, map markers, both alarm clocks, a plan surviving a restart of KSP, the "Or orbit" buttons, corrections with the target marker unticked, picking a landing site in Waypoint Manager 2.8.1, climbing and landing.
 - The trips to and from the ground had the heat cheat on, because the engine overheats when it burns for 15 minutes. The climb alone was also flown without it, on a flat path, and nothing was lost. Landing on Kerbin was not.
 - The final orbit is less exact with strong engines at 4x warp, where one physics step is 7 m/s at 9 G. Without warp it was fine. Drop to 1x before arriving.
 - The "Or orbit" button did nothing while a landing on the same body was planned. Fixed, but the fix has not been tried in KSP.
 - Not tested: step 7 and the rest of step 10 below, waiting on the pad for 10 minutes, deleting an alarm by hand, vessel targets, weak engines, ships without strong reaction wheels, sloping ground, leaving Kerbin's system.
+- The detour on the launch to low orbit is fixed in the planner (3.5 km/s in the tests instead of up to 6.2). Not flown since.
 - KSP refuses to save while the ship accelerates, so only saving before the burn can be tested.
 - KSP drops a target that the ship orbits, directly or through moons and planets (`FlightGlobals`, decompiled). So "Target" says none after arrival, and Kerbin cannot be KSP's target from Mun orbit. The planner remembers its own destination, and has "Or orbit" buttons for those bodies.
 

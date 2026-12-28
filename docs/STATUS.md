@@ -27,7 +27,7 @@ Last updated: with spirals for weak engines, on `master`. New here? Start with [
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 140 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 144 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -56,7 +56,7 @@ A ship that is always thrusting can correct on the way, so a good direction now 
 - **Method.** `GuidedBurnSolver` works like the Shuttle's Powered Explicit Guidance (PEG): solve the burn without gravity, fly that through gravity, move the aim point by the miss, repeat. Broyden's method makes it settle in about 10 rounds, 20 to 30 ms.
 - **Cost.** In the four stage-two cases it is 0 to 8 s slower than the optimum over 31,000 s.
 - **Why not the exact solver.** `NBodyBurnSolver` fails when both ends are close to a planet, such as low Kerbin orbit to Laythe, after about 20 s. Meeting in the middle from both ends did not fix that and was dropped. It is kept as the reference for how good the fast plans are.
-- **Search.** 12 departure points in one revolution times 12 arrival points. The earliest arrival that stays clear of every body wins.
+- **Search.** 12 departure points in one revolution times 12 arrival points. The earliest arrival that stays clear of every body wins. For orbits, on burns shorter than one turn of the target orbit, two more rounds then look closer around that arrival point, to less than 1°: 12 points are 370 km apart in low Kerbin orbit, which made a launch there fly west first and cost 4.4 to 6.2 km/s. It now takes 3.5.
 - **Tables.** Precalculated tables for the stock system are possible, but not needed at this speed, and would not cover modded planets. They may suit a search for the best departure day.
 
 Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), [survey of low-thrust methods](https://www.mdpi.com/2226-4310/8/3/88).
@@ -99,6 +99,7 @@ The burn ends at rest over the site, 1 km above the highest terrain or the air (
 ## Known shortcuts in the shipped path
 
 - **Weak engines spiral.** When no direct burn works, `TransferPlanner` adds a `Spiral`: out along the direction of travel until thrust is twice gravity, and the same in reverse on arrival. Corrections keep the ship on it. Tested at 0.05 and 0.1 G. Weaker engines may need a spiral wider than the body's sphere of influence, which is not checked.
+- **No launch to low orbit below about 5 G.** The plan starts at rest 1 km above the air, and a weaker ship would sink back into it before it is fast enough. It should start with the upward speed of the climb instead.
 - **No spirals to a vessel.** Meeting a ship in low orbit with a weak engine still gives a rough plan.
 - **Gravity differs a little from KSP.** The planner lets the bodies on the way pull all the time. KSP switches between them at spheres of influence. Corrections should absorb this.
 - **Arrival orbits** are circular, in the plane and direction of the target's own orbit.

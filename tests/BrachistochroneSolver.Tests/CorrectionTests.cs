@@ -124,6 +124,25 @@ namespace BrachistochroneSolver.Tests
             Assert.True(most <= 1.0, "needs more than full thrust");
         }
 
+        // From rest above the launch site, the orbit is 30 km up and 2.1 km/s away.
+        [Theory]
+        [InlineData(0.0, 9.0, 3600.0)]
+        [InlineData(1.0, 9.0, 3600.0)]
+        [InlineData(2.5, 9.0, 3600.0)]
+        [InlineData(4.0, 5.0, 3600.0)]
+        public void LaunchToLowOrbit_DoesNotGoOutOfItsWay(double siteAngle, double gees, double mostDeltaV)
+        {
+            SystemBody kerbin = _bodies["Kerbin"];
+            var bodies = new List<SystemBody>(_bodies.Values);
+            ITrajectory site = Ascent.TurningPoint(
+                6.71e5 * new Vec3(Math.Cos(siteAngle), Math.Sin(siteAngle), 0.0), new Vec3(0.0, 0.0, 1.0), 2.0 * Math.PI / 21549.4, StartTime);
+            var clock = Stopwatch.StartNew();
+            TransferPlan plan = TransferPlanner.ToOrbit(site, kerbin, StartTime, 0.0, kerbin, 7.0e5, bodies, TransferPlanner.ThrustShare * gees * OneG, Threads);
+            _output.WriteLine($"launch {siteAngle} {gees} G: {plan.DeltaV:F0} m/s, {plan.ArrivalTime - StartTime:F0} s, rough {plan.IsRough}, planned in {clock.ElapsedMilliseconds} ms");
+            Assert.False(plan.IsRough);
+            Assert.InRange(plan.DeltaV, 2000.0, mostDeltaV);
+        }
+
         // Longitude: of the site, from the side that faces Kerbin (degrees).
         [Theory]
         [InlineData("Kerbin", 7.0e5, "Mun", 2.0e5, 138984.0, 0.0, 9.0)]

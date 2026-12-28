@@ -244,6 +244,9 @@ namespace BrachistochroneSolver
 
         private const int Departures = 12;
         private const int Arrivals = 12;
+
+        // Rounds of looking closer around the best arrival point: to 5°, then to less than 1°.
+        private const int Refinements = 2;
         private const int CoastChecks = 360;
         private const int TrackingSteps = 100;
 
@@ -290,15 +293,32 @@ namespace BrachistochroneSolver
             Vec3 normal = Vec3.Cross(axisX, target.Orbit.VelocityAt(earliestStart));
             Vec3 axisY = Vec3.Cross(normal / normal.Length, axisX);
             double rate = Math.Sqrt(target.Mu / orbitRadius) / orbitRadius;
-            var orbits = new ITrajectory[Arrivals];
-            for (int i = 0; i < Arrivals; i++)
-            {
-                double phase = 2.0 * Math.PI * i / Arrivals - rate * earliestStart;
-                orbits[i] = new CircularOrbit(Vec3.Zero, orbitRadius, rate, phase, axisX, axisY);
-            }
+            Func<double, ITrajectory> orbitAt = angle =>
+                new CircularOrbit(Vec3.Zero, orbitRadius, rate, angle - rate * earliestStart, axisX, axisY);
+            double spacing = 2.0 * Math.PI / Arrivals;
+            ITrajectory[] orbits = Enumerable.Range(0, Arrivals).Select(i => orbitAt(spacing * i)).ToArray();
 
             TransferPlan direct = Search(ship, shipBody, earliestStart, maxWait, target, orbits, null, system, accel, maxThreads, cancel);
-            if (direct != null && !direct.IsRough) return direct;
+            if (direct != null && !direct.IsRough)
+            {
+                // The points tried are far apart, and on a short trip the way to one of them can be a long
+                // detour. Look closer around the best one, with the same start. On a trip longer than one turn
+                // of the orbit there is nothing to gain.
+                double best = spacing * Array.IndexOf(orbits, direct.Arrival);
+                bool shortTrip = direct.Burn.TotalTime < 2.0 * Math.PI / rate;
+                for (int round = 0; shortTrip && round < Refinements; round++)
+                {
+                    spacing /= Arrivals / 2;
+                    double[] angles = Enumerable.Range(-Arrivals / 2, Arrivals + 1).Select(i => best + spacing * i).ToArray();
+                    ITrajectory[] closer = angles.Select(orbitAt).ToArray();
+                    TransferPlan found = Search(ship, shipBody, direct.StartTime, 0.0, target, closer, null, system, accel, maxThreads, cancel);
+                    if (found == null || found.IsRough || found.ArrivalTime >= direct.ArrivalTime) break;
+                    direct = found;
+                    best = angles[Array.IndexOf(closer, found.Arrival)];
+                }
+
+                return direct;
+            }
 
             // Too weak to go straight there: spiral out first, spiral in at the end, or both.
             var captures = new Spiral[Arrivals];
