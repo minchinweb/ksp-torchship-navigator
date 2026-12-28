@@ -1,13 +1,13 @@
 # Status: brachistochrone burns in KSP
 
-Last updated: after commit `24a3e70` plus the stage-two fix (uncommitted at the time of writing).
+Last updated: with the arrival-phase search, on `master`.
 
 ## Summary
 
 - The solver can plan constant-thrust, time-optimal burns: 1-D, 3-D gravity-free, moving targets, and N-body with the Sun, planets and moons on their real orbits.
 - Mun to the Jool sphere-of-influence edge converges, and re-solving that leg from a perturbed state converges too.
 - Jool to Laythe's 600 km parking orbit converges as one continuous burn, about 8.6 to 8.8 hours, for the four orbit phases tested.
-- The solver does not check for collisions. At some parking-orbit phases the path it finds goes through Laythe.
+- `ArrivalPhaseSearch` picks the fastest arrival point on the orbit whose path stays out of Jool, Laythe and their atmospheres. It takes about 4 s in a Release build on 12 threads.
 - The KSP mod builds and has a raw planner window, but it still uses the gravity-free 3-D solver and has not been run in game.
 
 ## What works (tests in `tests/BrachistochroneSolver.Tests`)
@@ -24,7 +24,7 @@ Last updated: after commit `24a3e70` plus the stage-two fix (uncommitted at the 
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 41 tests passed.
+Last full run: all 44 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -41,7 +41,9 @@ The tests also had wrong constants: Jool's Î¼ was 100 times too big (now 2.8253Ã
 
 ### Limits
 
-- **No collision check.** With Laythe at phase 0, parking phases of roughly 0.1 to 0.9 rad gave paths under or close to Laythe's surface. Another phase clears it by only 35 km, which is inside the atmosphere. In flight the arrival phase is free, so the next step is to scan phases and take the fastest one that clears.
+- **`NBodyBurnSolver` alone does not check for collisions.** At some arrival phases its path goes through Laythe. Use `ArrivalPhaseSearch` with a `KeepOut` per body.
+- The search tries 24 phases and refines around the fastest. Only the arrival phase is free: the start time and state are fixed.
+- Phases are solved in parallel, so trajectories must be safe to call from several threads. The mod's `OrbitTrajectory` has not been checked for this.
 - Solutions are not proven to be the global fastest.
 
 ## Known shortcuts in the shipped path
@@ -62,8 +64,8 @@ The tests also had wrong constants: Jool's Î¼ was 100 times too big (now 2.8253Ã
 | KSP glue and raw UI | Built, not run in game |
 | Re-planning during burn | Not started |
 | N-body solver: stage one (Mun to Jool) | Done |
-| N-body solver: stage two (Jool to Laythe orbit) | Done for a fixed arrival phase |
-| Choose the arrival phase, avoiding collisions | Not started |
+| N-body solver: stage two (Jool to Laythe orbit) | Done |
+| Choose the arrival phase, avoiding collisions | Done |
 | Pass-through to landing or a moon | Not started |
 | Inter-system planner in the mod | Not started |
 
@@ -95,5 +97,7 @@ The tests also had wrong constants: Jool's Î¼ was 100 times too big (now 2.8253Ã
 | `daed2a2` | N-body costate solver; stage one converges |
 | `2a2d521` | Re-solve test for stage one from a perturbed state |
 | `24a3e70` | Stage-two three-leg test, failing |
+| `c26d009` | Stage two solved as one continuous burn |
+| (this commit) | Arrival-phase search with keep-out spheres |
 
 The first three commits do not carry the model attribution line; the user has not asked for them to be amended.

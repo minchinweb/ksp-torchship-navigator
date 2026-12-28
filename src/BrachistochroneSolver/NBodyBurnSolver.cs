@@ -181,6 +181,34 @@ namespace BrachistochroneSolver
             out Vec3 vEnd,
             out Vec3[] thrustSamples)
         {
+            Propagate(start, startTime, bodies, accel, d, c, total, steps, gravityScale, null, out rEnd, out vEnd, out thrustSamples);
+        }
+
+        /// <summary>Ship position at each of the burn's sample times, start and end included.</summary>
+        internal static Vec3[] Path(State start, IReadOnlyList<GravitySource> bodies, double accel, NBodyBurn burn)
+        {
+            int steps = burn.ThrustSamples.Length - 1;
+            var positions = new Vec3[steps + 1];
+            Propagate(start, burn.StartTime, bodies, accel, burn.D, burn.C, burn.TotalTime, steps, 1.0, positions, out _, out _, out _);
+            return positions;
+        }
+
+        private static void Propagate(
+            State start,
+            double startTime,
+            IReadOnlyList<GravitySource> bodies,
+            double accel,
+            Vec3 d,
+            Vec3 c,
+            double total,
+            int steps,
+            double gravityScale,
+            Vec3[] positionSamples,
+            out Vec3 rEnd,
+            out Vec3 vEnd,
+            out Vec3[] thrustSamples)
+        {
+            if (positionSamples != null) positionSamples[0] = start.Position;
             var y = new double[12];
             y[0] = start.Position.X; y[1] = start.Position.Y; y[2] = start.Position.Z;
             y[3] = start.Velocity.X; y[4] = start.Velocity.Y; y[5] = start.Velocity.Z;
@@ -227,6 +255,7 @@ namespace BrachistochroneSolver
                 y[3] += vFull.X; y[4] += vFull.Y; y[5] += vFull.Z;
 
                 thrustSamples[i + 1] = Thrust(y, accel);
+                if (positionSamples != null) positionSamples[i + 1] = new Vec3(y[0], y[1], y[2]);
             }
 
             rEnd = new Vec3(y[0], y[1], y[2]);
@@ -281,7 +310,7 @@ namespace BrachistochroneSolver
             Vec3 lv = new Vec3(y[9], y[10], y[11]);
 
             Vec3 gravity = Vec3.Zero;
-            double[] gradient = new double[9];
+            Vec3 lrRate = Vec3.Zero;
             for (int b = 0; b < bodies.Count; b++)
             {
                 GravitySource body = bodies[b];
@@ -294,25 +323,11 @@ namespace BrachistochroneSolver
 
                 gravity = gravity - (mu * inv3) * delta;
 
-                // ∂g/∂r = −μ·(I/|d|³ − 3·d·dᵀ/|d|⁵)
-                double[] dv = { delta.X, delta.Y, delta.Z };
-                for (int i = 0; i < 3; i++)
-                {
-                    for (int j = 0; j < 3; j++)
-                    {
-                        double identity = i == j ? inv3 : 0.0;
-                        gradient[i * 3 + j] += -mu * (identity - 3.0 * dv[i] * dv[j] * inv5);
-                    }
-                }
+                // λr' = −G·λv, with G = ∂g/∂r = −μ·(I/|d|³ − 3·d·dᵀ/|d|⁵)
+                lrRate = lrRate + mu * (inv3 * lv - (3.0 * inv5 * Vec3.Dot(delta, lv)) * delta);
             }
 
             Vec3 velocityRate = gravity + (Thrust(lv, accel) - Thrust(straightLv, accel));
-
-            // λr' = −Gᵀ·λv, with G symmetric
-            Vec3 lrRate = new Vec3(
-                -(gradient[0] * lv.X + gradient[1] * lv.Y + gradient[2] * lv.Z),
-                -(gradient[3] * lv.X + gradient[4] * lv.Y + gradient[5] * lv.Z),
-                -(gradient[6] * lv.X + gradient[7] * lv.Y + gradient[8] * lv.Z));
 
             dy[0] = y[3]; dy[1] = y[4]; dy[2] = y[5];
             dy[3] = velocityRate.X; dy[4] = velocityRate.Y; dy[5] = velocityRate.Z;
