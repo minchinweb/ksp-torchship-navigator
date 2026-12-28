@@ -39,6 +39,8 @@ namespace BrachistochroneSolver.Tests
         [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 50.0, 0.0, 180.0, 0.0, 0.0)]
         [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 50.0, 0.2, 20.0, 1.0, 0.0)]
         [InlineData("Mun", 3.0e5, "Minmus", 1.0e5, 1.0, 0.2, 20.0, 1.0, 0.0)]
+        [InlineData("Mun", 3.0e5, "Kerbin", 7.0e5, 1.0, 0.2, 20.0, 1.0, 0.0)]
+        [InlineData("Minmus", 1.6e5, "Kerbin", 7.0e5, 3.0, 0.2, 20.0, 1.0, 0.0)]
         [InlineData("Kerbin", 7.0e5, "Laythe", 1.1e6, 1.0, 0.2, 20.0, 1.0, 0.0)]
         [InlineData("Kerbin", 7.0e5, "Laythe", 1.1e6, 150.0, 0.2, 20.0, 1.0, 0.0)]
         public void CorrectedTrip_EndsInTheRequestedOrbit(string from, double startRadius, string to, double endRadius, double gees, double fuel, double turn, double delay, double push)

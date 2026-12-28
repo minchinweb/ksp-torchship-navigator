@@ -33,6 +33,8 @@ namespace BrachistochroneSolver.Tests
         [InlineData("Mun", 3.0e5, "Laythe", 1.1e6, "Sun", 1.0)]
         [InlineData("Laythe", 6.5e5, "Kerbin", 7.5e5, "Sun", 1.0)]
         [InlineData("Kerbin", 7.0e5, "Kerbin", 2.0e6, "Kerbin", 1.0)]
+        [InlineData("Mun", 3.0e5, "Kerbin", 7.0e5, "Kerbin", 1.0)]
+        [InlineData("Minmus", 1.6e5, "Kerbin", 7.0e5, "Kerbin", 3.0)]
         public void ToOrbit_EndsInTheRequestedOrbit(
             string from, double startRadius, string to, double endRadius, string frameName, double gees)
         {

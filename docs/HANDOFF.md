@@ -6,7 +6,7 @@ Written 2026-12-27, updated 2026-12-28 after the first flights in KSP. Read this
 
 The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachistochrone") burns: thrust all the way, flip near the middle, arrive at matching speed.
 
-- **Solver** (`src/`, plain C#): works. All 100 tests passed in the last full run.
+- **Solver** (`src/`, plain C#): works. All 104 tests passed in the last full run.
 - **Mod** (`mod/`): builds with no warnings and flies in KSP. See "Tested in KSP" below for what has and has not been checked there.
 - **Autopilot**: partly. SAS in Target mode should follow the burn, and the mod holds the planned thrust. The user starts the burn.
 
@@ -85,8 +85,7 @@ Later, or with KSP: autopilot, planned path on the map, landing (`Landing.cs` ex
 - Works: planning (under 5 s), SAS following the burn and the flip, holding thrust, corrections, cutting the engine, map markers, both alarm clocks, and a plan surviving a restart of KSP.
 - Not tested: steps 6, 7 and 10 below, deleting an alarm by hand, vessel targets, weak engines, leaving Kerbin's system.
 - KSP refuses to save while the ship accelerates, so only saving before the burn can be tested.
-- After arrival "Target" says none. Probably KSP dropping a target that the ship now orbits; not confirmed.
-- Kerbin could not be picked as a target on the map from Mun orbit. Not looked into.
+- KSP drops a target that the ship orbits, directly or through moons and planets (`FlightGlobals`, decompiled). So "Target" says none after arrival, and Kerbin cannot be KSP's target from Mun orbit. The planner now remembers its own destination, and has "Or orbit" buttons for those bodies. **Built and loaded, but not flown yet.** To check: from the `navtest` save (Minmus orbit), press Kerbin, plan and fly. Also untick the target marker before entering the target's sphere of influence: corrections must go on.
 
 Driving KSP by mouse: the first click after switching to its window is lost, and toolbar buttons need the button held about 0.2 s. The fuel cheat is off again after each restart.
 

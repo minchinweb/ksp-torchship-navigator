@@ -25,7 +25,7 @@ Last updated: with spirals for weak engines, on `master`. New here? Start with [
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 100 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 104 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 

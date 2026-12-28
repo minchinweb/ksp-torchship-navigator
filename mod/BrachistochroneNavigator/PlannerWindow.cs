@@ -66,6 +66,10 @@ namespace BrachistochroneNavigator
         private ITargetable _destination;
         private Vessel _destinationVessel;
         private BurnTarget _burnTarget;
+
+        // Destination picked in the window. KSP drops a target that the ship orbits, directly or through
+        // moons and planets, so these cannot be KSP's target.
+        private CelestialBody _picked;
         private bool _engage;
         private Vessel _throttled;
 
@@ -121,6 +125,10 @@ namespace BrachistochroneNavigator
                 if (outside || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) _stopTyping = true;
             }
 
+            // A target picked in KSP replaces the one picked here.
+            ITargetable current = KspTarget();
+            if (current != null && !IsGuiding() && !ReferenceEquals(current, _picked)) _picked = null;
+
             if (_task != null)
             {
                 if (_task.IsCompleted) Finish();
@@ -136,6 +144,7 @@ namespace BrachistochroneNavigator
             {
                 if (IsGuiding()) StopGuiding();
                 _plan = null;
+                _picked = null;
                 _status = "The planned trip is over. Pick the next target, then press Plan.";
                 return;
             }
@@ -145,10 +154,10 @@ namespace BrachistochroneNavigator
             double next = _planFromBelow
                 ? _plannedAt + CorrectionSchedule.MinInterval
                 : _plan.NextCorrection(Math.Max(_plannedAt, _plan.StartTime));
-            if (now >= next && now < _plan.ArrivalTime - CorrectionSchedule.LastCorrection && TargetName() == _planTarget)
+            if (now >= next && now < _plan.ArrivalTime - CorrectionSchedule.LastCorrection && PlanStands())
             {
                 _plannedAt = now; // Also when it cannot start, so that it does not retry every frame.
-                if (_planFromBelow || _plan.IsRough) Plan(Start);
+                if (_planFromBelow || _plan.IsRough) Plan(() => Start(Destination()));
                 else Plan(StartCorrection);
             }
         }
@@ -197,7 +206,7 @@ namespace BrachistochroneNavigator
 
             if (!active)
             {
-                if (!_engage || TargetName() != _planTarget) return;
+                if (!_engage || !PlanStands()) return;
                 _burnTarget = new BurnTarget(FlightGlobals.ActiveVessel);
             }
 
@@ -280,6 +289,8 @@ namespace BrachistochroneNavigator
                 _destination = destination;
                 _destinationVessel = destination.GetVessel();
                 _planTarget = NameOf(destination);
+                Vessel ship = FlightGlobals.ActiveVessel;
+                if (destination is CelestialBody && ship != null && IsAround(ship, body)) _picked = body;
                 _status = "Restored the saved plan.";
 
                 // The saved target was the stand-in, which KSP cannot restore.
@@ -381,6 +392,7 @@ namespace BrachistochroneNavigator
             DrawEngines();
             _altitudeText = Field("Orbit altitude (km)", _altitudeText);
             GUILayout.Label("Target: " + TargetName());
+            DrawBodiesAround();
             _turnText = Field("Time to turn around (s)", _turnText);
             _keepCorrecting = GUILayout.Toggle(_keepCorrecting, "Keep correcting the plan while burning");
             _holdThrust = GUILayout.Toggle(_holdThrust, "Hold the planned thrust while burning");
@@ -395,7 +407,7 @@ namespace BrachistochroneNavigator
                 {
                     _engage = true;
                     _newPlan = true;
-                    Plan(Start);
+                    Plan(() => Start(Target()));
                 }
             }
             else if (GUILayout.Button("Cancel"))
@@ -450,6 +462,30 @@ namespace BrachistochroneNavigator
             if (Event.current.type == EventType.Repaint) _typing = GUI.GetNameOfFocusedControl().StartsWith(FieldPrefix);
             GUI.DragWindow();
         }
+
+        /// <summary>Buttons for the bodies that KSP does not accept as a target: the one orbited and its parents.</summary>
+        private void DrawBodiesAround()
+        {
+            Vessel vessel = FlightGlobals.ActiveVessel;
+            if (vessel == null) return;
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Or orbit:", GUILayout.Width(70f));
+            for (CelestialBody body = vessel.mainBody; HasParent(body); body = body.referenceBody)
+            {
+                if (GUILayout.Button(NameOf(body)) && !(IsGuiding() && ReferenceEquals(Destination(), body)))
+                {
+                    _picked = body;
+                    FlightGlobals.fetch.SetVesselTarget(null, true);
+                }
+            }
+
+            GUILayout.EndHorizontal();
+        }
+
+        private static bool HasParent(CelestialBody body) => body.referenceBody != null && body.referenceBody != body;
+
+        private static bool IsAround(Vessel vessel, CelestialBody body) => vessel.mainBody == body || vessel.mainBody.HasParent(body);
 
         private void DrawAlarms()
         {
@@ -559,10 +595,19 @@ namespace BrachistochroneNavigator
             return result;
         }
 
-        private ITargetable Target()
+        private static ITargetable KspTarget() => FlightGlobals.fetch != null ? FlightGlobals.fetch.VesselTarget : null;
+
+        /// <summary>What the user wants to go to: the plan's target while guiding, or else what is picked now.</summary>
+        private ITargetable Target() => IsGuiding() ? Destination() : KspTarget() ?? _picked;
+
+        /// <summary>
+        /// True unless the user has picked something else since planning. No target at all counts as true,
+        /// because KSP drops the target when the ship starts to orbit it.
+        /// </summary>
+        private bool PlanStands()
         {
-            if (IsGuiding()) return Destination();
-            return FlightGlobals.fetch != null ? FlightGlobals.fetch.VesselTarget : null;
+            ITargetable target = Target();
+            return target == null || NameOf(target) == _planTarget;
         }
 
         /// <summary>The target of the plan, or its vessel if KSP has unloaded the targeted docking port.</summary>
@@ -608,10 +653,9 @@ namespace BrachistochroneNavigator
         /// Copies what the solver needs from KSP and starts it in the background. Returns what is wrong, or
         /// null when it started.
         /// </summary>
-        private string Start()
+        private string Start(ITargetable target)
         {
             Vessel vessel = FlightGlobals.ActiveVessel;
-            ITargetable target = Target();
             if (vessel == null || target == null) return "Need an active vessel and a target.";
 
             double gees;
@@ -709,13 +753,13 @@ namespace BrachistochroneNavigator
                     ship, shipBody, start, wait, targetBody, targetOrbit, system.Bodies, accel, threads, cancel.Token);
             }
 
-            if (_plan != null && (_planVessel != vessel.id || _planTarget != TargetName()))
+            if (_plan != null && (_planVessel != vessel.id || _planTarget != NameOf(target)))
             {
                 _plan = null;
                 UpdateAlarms(false);
             }
 
-            _planTarget = TargetName();
+            _planTarget = NameOf(target);
             _destination = target;
             _destinationVessel = target.GetVessel();
             _planVessel = vessel.id;
@@ -734,7 +778,7 @@ namespace BrachistochroneNavigator
         private string StartCorrection()
         {
             Vessel vessel = FlightGlobals.ActiveVessel;
-            ITargetable target = Target();
+            ITargetable target = Destination();
             CelestialBody body = TargetBody(target);
             if (body == null) return "The target is gone.";
 
