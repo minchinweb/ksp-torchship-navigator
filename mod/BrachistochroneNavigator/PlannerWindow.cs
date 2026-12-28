@@ -32,9 +32,6 @@ namespace BrachistochroneNavigator
         // A throttle opened this long before the planned start already gets the planned thrust (s).
         private const double EarlyStart = 30.0;
 
-        // While landing, the engine stays off when the ship points further off than this (degrees).
-        private const double MostDescentError = 20.0;
-
         // Least thrust to land with, as a multiple of the gravity on the ground.
         private const double LandingThrust = 1.5;
 
@@ -209,7 +206,9 @@ namespace BrachistochroneNavigator
             double height = up.magnitude - body.Radius;
             if (_planFromBelow || height < top)
             {
-                planned = Ascent.Direction(SystemSnapshot.FromWorld(up), planned, height / top);
+                // From the ground up, not from the sea: on high ground the ship must also start straight up.
+                double ground = Math.Min(top - 1.0, Math.Max(0.0, vessel.PQSAltitude()));
+                planned = Ascent.Direction(SystemSnapshot.FromWorld(up), planned, (height - ground) / (top - ground));
                 planned = Ascent.Steady(planned, SystemSnapshot.FromWorld(vessel.srf_velocity), vessel.atmDensity);
             }
 
@@ -426,7 +425,7 @@ namespace BrachistochroneNavigator
             double height;
             double full = FullAcceleration(vessel, true);
             Vector3d thrust = _site.DescentThrust(vessel, full, out height);
-            bool aligned = Vector3d.Angle(thrust, vessel.ReferenceTransform.up) < MostDescentError;
+            bool aligned = Vector3d.Angle(thrust, vessel.ReferenceTransform.up) < Descent.MostError * 180.0 / Math.PI;
             return full > 0.0 && aligned ? Math.Min(1.0, thrust.magnitude / full) : 0.0;
         }
 
@@ -531,7 +530,7 @@ namespace BrachistochroneNavigator
             // Not once burning: each correction is a new plan, which starts from there.
             if (now < _plan.StartTime)
             {
-                GUILayout.Label((_planFromBelow ? "Leave the air in: " : "Burn starts in: ") + FormatDuration(_plan.StartTime - now));
+                GUILayout.Label((_planFromBelow ? "Climb for: " : "Burn starts in: ") + FormatDuration(_plan.StartTime - now));
                 GUILayout.Label("Burn time: " + FormatDuration(_plan.ArrivalTime - _plan.StartTime));
             }
 

@@ -19,13 +19,15 @@ Last updated: with spirals for weak engines, on `master`. New here? Start with [
 | 3-D gravity-free rest-to-rest solver | Done, tested (collinear case uses the 1-D closed form) |
 | Moving-target arrival (1-D and 3-D) | Done, tested |
 | Frame conversion, moon-to-moon 3-D plan | Done, tested |
-| Landing ignition profile, hover point | Done, tested |
+| Landing ignition profile, hover point | Done, tested, not used by the mod |
+| Descent to a landing site (`Descent`) | Done, tested with air, side force and turning ground; flown in game |
+| Climb through the air (`Ascent`) | Done, tested with drag; flown in game |
 | N-body costate shooting (`NBodyBurnSolver`) | Done for the cases below |
 | Mun to Jool sphere-of-influence edge (stage one) | Converges, about 2.04 days, under 100 m error |
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 104 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 140 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -61,7 +63,7 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 
 ## Corrections during the burn
 
-`CorrectionTests` flies whole trips in `FlightSimulation`, with things the planner does not know: gravity from one body at a time as in KSP, 20% of the mass burned, a limited turn rate, and a delay while planning. All fifteen trips, 0.05 to 150 G, end within about 1 m and 0.1 m/s.
+`CorrectionTests` flies whole trips in `FlightSimulation`, with things the planner does not know: gravity from one body at a time as in KSP, 20% of the mass burned, a limited turn rate, and a delay while planning. All 17 trips, 0.05 to 150 G, end within about 1 m and 0.1 m/s, with the thrust down or up during the flip.
 
 The first version failed badly. Each correction searched again, so the arrival point kept jumping and the ship hovered near the Mun for hours. What works:
 
@@ -70,8 +72,25 @@ The first version failed badly. Each correction searched again, so the arrival p
 - **Keep thrust in reserve.** Plans use 95% of full thrust (`TransferPlanner.ThrustShare`), which costs about 2.5% in time.
 - **Follow the planned thrust.** At full throttle all the way, the simulated ship crashed. The mod's "Hold the planned thrust" does this. It never starts a burn, and cuts the engines on arrival.
 - **Start the flip early**, by half the time the ship takes to turn.
+- **Throttle down while flipping**, to 5% until within 15° of the new direction. It costs no time, because thrust during a turn adds nothing along the path, and saves up to 2.7% of the fuel (50 G, slow turn). Not to zero: a ship that steers by its engine could then never finish the turn.
 - **Start from the last plan's path.** It says roughly what gravity will do. Without it, weak engines often found no solution.
 - **When a correction fails, hold the last plan.** Up to 7% fail before the flip at 0.05 G, without harm: those trips still end on target.
+
+## Landing
+
+The burn ends at rest over the site, 1 km above the highest terrain or the air (`LandingSite.HoverPoint`). The planner treats that point like a vessel to meet. Then `Descent.Thrust` steers from what the ship measures, with no plan:
+
+- **Fall, then brake.** There is a wanted speed for each height, using 60% of full thrust. The braking term must scale with the actual speed over the wanted one: with the full amount, a 10 G ship hovers at 30 m for ever.
+- **Fall slower while off to the side.** In air, a ship that leans toward the site is pushed away from it by its hull and fins. The first landing at the launch pad stood off by 81 m for that reason. The simulated side force was fitted to that flight and gave 79.9 m. With the rule, 3 m.
+- **Steering must not lift more than gravity takes back**, or a ship leaves Minmus.
+- **The site** is KSP's active navigation waypoint. Waypoint Manager uses that too, so no reference to it is needed.
+- **Limits.** Arrivals come nearly straight in, so a site on the far side has no path until the body turns. The search waits at most one turn of the ship's orbit or launch site. A weak ship can also be refused: at 2 G, a site 60° round Kerbin from the Mun has no path that stays out of the air. Slopes are not checked.
+
+## Climbing
+
+- **Turn.** `Ascent.Direction` goes from straight up toward the plan, 45° at a quarter of the way, measured from the ground and not from the sea.
+- **Speed.** `Ascent.Accel` keeps the air pressure below 20 kPa, and heating (√density · speed³) below a limit. At full throttle, the first launch tumbled at 5 km.
+- **Nose.** `Ascent.Steady` keeps it within 5° of the path at 20 kPa, more at less pressure.
 
 ## Saving
 
@@ -85,11 +104,11 @@ The first version failed badly. Each correction searched again, so the arrival p
 - **Arrival orbits** are circular, in the plane and direction of the target's own orbit.
 - **Vessel targets** are met exactly, at zero relative speed. There is no stand-off distance.
 - Acceleration is what the user types. The window shows the engines' vacuum figure and can copy it in. Holding the planned thrust makes up for the rise as fuel burns.
-- **Climb from the ground is a guide, not a simulation.** The plan starts 1 km above the air (or terrain), at the turning speed of the launch site. `Ascent.Direction` points straight up at liftoff and tips toward the plan, 45° at a quarter of the height. Drag, heating and low sea-level thrust are not modelled. Corrections every 5 s, by full search, take over on the way up. This part is not simulated.
+- **The plan leaves out the climb.** It starts 1 km above the air (or terrain), at the turning speed of the launch site, and guesses the time to get there. Corrections every 5 s, by full search, take over on the way up.
 - There is no Execute button yet. The user steers by the pitch and heading in the window, or lets SAS do it (next point).
 - **The burn direction is KSP's target.** `BurnTarget` is a stand-in target 1,000 km away along the burn, so the pink target marker shows it and SAS in Target mode follows it. The window remembers the real target and puts it back on arrival or when the box is unticked. Meanwhile KSP shows no approach markers for the real target. `MapMarkers` draws the burn direction and the real target on the map instead.
 - `BurnTarget` must report the ship's own orbit. KSP drops a target without an orbit driver while the ship orbits the Sun.
-- **Flip alarms.** `FlipAlarms` sets one alarm per ship, a chosen time before the middle of the flip, in the stock alarm clock, Kerbal Alarm Clock, or both. Corrections move it. An alarm the user deletes stays deleted until the next press of Plan. Kerbal Alarm Clock is reached by reflection, written from its published source and never run against it.
+- **Flip alarms.** `FlipAlarms` sets one alarm per ship, a chosen time before the middle of the flip, in the stock alarm clock, Kerbal Alarm Clock, or both. Corrections move it. An alarm the user deletes stays deleted until the next press of Plan. Kerbal Alarm Clock is reached by reflection.
 - **No maneuver node for the flip.** A node is a sudden change of speed followed by coasting. The engines never stop here, so a node would draw a wrong orbit and count the wrong Δv.
 - Still to check in KSP: `pqsController.radiusMax` as the terrain height, and that SAS follows `BurnTarget` around the Sun. [HANDOFF.md](HANDOFF.md) lists what has been checked.
 
@@ -106,7 +125,8 @@ The first version failed badly. Each correction searched again, so the arrival p
 | N-body solver: stage one (Mun to Jool) | Done |
 | N-body solver: stage two (Jool to Laythe orbit) | Done |
 | Choose the arrival phase, avoiding collisions | Done |
-| Pass-through to landing or a moon | Not started |
+| Landing at a waypoint | Done, flown in game: launch pad to the Mun and back |
+| Pass-through to a moon | Not started |
 | Inter-system planner in the mod | Built; flown only between moons and low Kerbin orbit |
 
 ## Decisions so far
@@ -114,7 +134,7 @@ The first version failed badly. Each correction searched again, so the arrival p
 - Development uses the clean copy `KSP-dev-stock\` in this repository (not tracked by git), not the live modded install.
 - Double precision (`Vec3`). `System.Numerics.Vector3` is single precision and loses kilometres at KSP distances.
 - The stock toolbar is the default.
-- Max acceleration is entered in G. Constant thrust for now; variable thrust (altitude, shrinking mass) is deferred.
+- Max acceleration is entered in G. Constant thrust for now, except while flipping, climbing and descending.
 - Stage two ends in orbit or continues to landing or a moon. The burn is constant-thrust throughout; no coast or stop at intermediate points.
 
 ## Open questions

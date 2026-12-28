@@ -87,7 +87,8 @@ namespace BrachistochroneNavigator
             height = Height(vessel, up);
             Vector3d toSite = Body.GetWorldSurfacePosition(_latitude, _longitude, vessel.altitude) - vessel.CoMD;
             Vec3 thrust = Descent.Thrust(
-                ToVec3(up), ToVec3(vessel.srf_velocity), height, ToVec3(toSite), vessel.graviticAcceleration.magnitude, fullAccel);
+                ToVec3(up), ToVec3(vessel.srf_velocity), height, ToVec3(toSite), vessel.graviticAcceleration.magnitude, fullAccel,
+                vessel.atmDensity);
             return new Vector3d(thrust.X, thrust.Y, thrust.Z);
         }
 
