@@ -27,6 +27,7 @@ namespace BrachistochroneNavigator
             _window.Cancel();
             _window.ReleaseThrottle();
             _window.DestroyGuidance();
+            _window.LockKeys(false);
             GameEvents.onGUIApplicationLauncherReady.Remove(AddButton);
             if (_button != null && ApplicationLauncher.Instance != null)
             {
@@ -45,7 +46,7 @@ namespace BrachistochroneNavigator
                 null,
                 null,
                 null,
-                ApplicationLauncher.AppScenes.FLIGHT,
+                ApplicationLauncher.AppScenes.FLIGHT | ApplicationLauncher.AppScenes.MAPVIEW,
                 MakeIcon());
         }
 
@@ -62,7 +63,10 @@ namespace BrachistochroneNavigator
         private void Update()
         {
             PlanScenario scenario = PlanScenario.Instance;
-            if (scenario != null && scenario.Window == null && FlightGlobals.ready)
+
+            // Not before the ship is unpacked: until then KSP throws when it is given a target.
+            Vessel vessel = FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
+            if (scenario != null && scenario.Window == null && vessel != null && !vessel.packed)
             {
                 _window.Load(scenario.Loaded);
                 scenario.Window = _window;

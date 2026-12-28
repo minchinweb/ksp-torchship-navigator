@@ -16,6 +16,8 @@ namespace BrachistochroneNavigator
         public const string NodeName = "PLANNER";
 
         private const int WindowId = 731104;
+        private const string LockName = "BrachistochroneNavigatorTyping";
+        private const string FieldPrefix = "BrachistochroneNavigator.";
         private const double StandardGravity = 9.80665;
 
         // Game time between pressing Plan and the earliest burn start, to leave time to solve and turn (s).
@@ -27,10 +29,16 @@ namespace BrachistochroneNavigator
         // Guess at the average climb speed until then (m/s). Corrections on the way up replace it.
         private const double ClimbSpeed = 300.0;
 
+        // A throttle opened this long before the planned start already gets the planned thrust (s).
+        private const double EarlyStart = 30.0;
+
         // How long after arrival the throttle is held shut, so that a late frame still cuts it (s).
         private const double CutTime = 2.0;
 
         private Rect _windowRect = new Rect(120f, 120f, 340f, 260f);
+        private bool _typing;
+        private bool _stopTyping;
+        private bool _keysLocked;
         private string _gText = "1.0";
         private string _altitudeText = "100";
         private string _status = "Pick a target, then press Plan.";
@@ -73,13 +81,46 @@ namespace BrachistochroneNavigator
 
         public void Draw()
         {
-            if (!Visible) return;
+            if (!Visible)
+            {
+                LockKeys(false);
+                return;
+            }
+
+            GUI.skin = HighLogic.Skin;
+
+            // As tall as its contents, and on the screen.
+            if (Event.current.type == EventType.Layout) _windowRect.height = 0f;
             _windowRect = GUILayout.Window(WindowId, _windowRect, DrawContents, "Brachistochrone Planner");
+            if (Event.current.type == EventType.Repaint)
+            {
+                _windowRect.x = Mathf.Clamp(_windowRect.x, 0f, Mathf.Max(0f, Screen.width - _windowRect.width));
+                _windowRect.y = Mathf.Clamp(_windowRect.y, 0f, Mathf.Max(0f, Screen.height - _windowRect.height));
+            }
+
+            if (Event.current.type == EventType.Repaint) LockKeys(_typing);
+        }
+
+        /// <summary>Keeps what is typed in the window from also working KSP's controls.</summary>
+        public void LockKeys(bool locked)
+        {
+            if (locked == _keysLocked) return;
+            _keysLocked = locked;
+            if (locked) InputLockManager.SetControlLock(ControlTypes.KEYBOARDINPUT, LockName);
+            else InputLockManager.RemoveControlLock(LockName);
         }
 
         /// <summary>Collects a finished plan and starts corrections. Call once per frame, outside OnGUI.</summary>
         public void Update()
         {
+            // Return, or a click outside the window, leaves the text field.
+            if (_typing)
+            {
+                var mouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+                bool outside = Input.GetMouseButtonDown(0) && !_windowRect.Contains(mouse);
+                if (outside || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) _stopTyping = true;
+            }
+
             if (_task != null)
             {
                 if (_task.IsCompleted) Finish();
@@ -88,9 +129,19 @@ namespace BrachistochroneNavigator
 
             Vessel vessel = FlightGlobals.ActiveVessel;
             HookThrottle(vessel);
-            if (!_keepCorrecting || !HasPlanFor(vessel) || !IsBurning(vessel)) return;
+            if (!HasPlanFor(vessel)) return;
 
             double now = Planetarium.GetUniversalTime();
+            if (now > _plan.ArrivalTime + CutTime)
+            {
+                if (IsGuiding()) StopGuiding();
+                _plan = null;
+                _status = "The planned trip is over. Pick the next target, then press Plan.";
+                return;
+            }
+
+            if (!_keepCorrecting || !IsBurning(vessel)) return;
+
             double next = _planFromBelow
                 ? _plannedAt + CorrectionSchedule.MinInterval
                 : _plan.NextCorrection(Math.Max(_plannedAt, _plan.StartTime));
@@ -286,7 +337,7 @@ namespace BrachistochroneNavigator
             if (!_holdThrust || state.mainThrottle <= 0f || _planFromBelow || !HasPlanFor(_throttled)) return;
 
             double now = Planetarium.GetUniversalTime();
-            if (now < _plan.StartTime || now > _plan.ArrivalTime + CutTime) return;
+            if (now < _plan.StartTime - EarlyStart || now > _plan.ArrivalTime + CutTime) return;
             if (now >= _plan.ArrivalTime)
             {
                 state.mainThrottle = 0f;
@@ -316,6 +367,14 @@ namespace BrachistochroneNavigator
 
         private void DrawContents(int id)
         {
+            // Only works from inside the window.
+            if (_stopTyping)
+            {
+                GUI.FocusControl(null);
+                GUIUtility.keyboardControl = 0;
+                _stopTyping = false;
+            }
+
             GUILayout.BeginVertical();
 
             _gText = Field("Full thrust in space (G)", _gText);
@@ -353,10 +412,14 @@ namespace BrachistochroneNavigator
                     ? "Set SAS to Target to follow the burn."
                     : "The target marker is not showing the burn.");
                 GUILayout.Label(string.Format("Throttle: {0:P0}", PlannedThrottle(FlightGlobals.ActiveVessel, now)));
-                GUILayout.Label(now < _plan.StartTime
-                    ? (_planFromBelow ? "Leave the air in: " : "Burn starts in: ") + FormatDuration(_plan.StartTime - now)
-                    : "Burn started: " + FormatDuration(now - _plan.StartTime) + " ago");
-                GUILayout.Label("Burn time: " + FormatDuration(_plan.ArrivalTime - _plan.StartTime));
+
+                // Not once burning: each correction is a new plan, which starts from there.
+                if (now < _plan.StartTime)
+                {
+                    GUILayout.Label((_planFromBelow ? "Leave the air in: " : "Burn starts in: ") + FormatDuration(_plan.StartTime - now));
+                    GUILayout.Label("Burn time: " + FormatDuration(_plan.ArrivalTime - _plan.StartTime));
+                }
+
                 if (_plan.Departure != null && now < _plan.Burn.StartTime)
                 {
                     GUILayout.Label("Spiral out for: " + FormatDuration(_plan.Departure.Duration));
@@ -383,12 +446,8 @@ namespace BrachistochroneNavigator
 
             GUILayout.Label(_status, GUI.skin.box);
 
-            GUI.enabled = false;
-            GUILayout.Button("Create nodes (not yet)");
-            GUILayout.Button("Execute (not yet)");
-            GUI.enabled = true;
-
             GUILayout.EndVertical();
+            if (Event.current.type == EventType.Repaint) _typing = GUI.GetNameOfFocusedControl().StartsWith(FieldPrefix);
             GUI.DragWindow();
         }
 
@@ -493,7 +552,8 @@ namespace BrachistochroneNavigator
         private static string Field(string label, string value)
         {
             GUILayout.BeginHorizontal();
-            GUILayout.Label(label, GUILayout.Width(140f));
+            GUILayout.Label(label, GUILayout.Width(180f));
+            GUI.SetNextControlName(FieldPrefix + label);
             string result = GUILayout.TextField(value, GUILayout.Width(80f));
             GUILayout.EndHorizontal();
             return result;
@@ -739,8 +799,12 @@ namespace BrachistochroneNavigator
         private static string FormatDuration(double seconds)
         {
             if (double.IsNaN(seconds) || double.IsInfinity(seconds)) return "n/a";
-            var span = TimeSpan.FromSeconds(Math.Max(0.0, seconds));
-            return span.Days + "d " + span.Hours + "h " + span.Minutes + "m " + span.Seconds + "s";
+
+            // KSP's own day, which is 6 hours unless the player chose Earth time.
+            int day = KSPUtil.dateTimeFormatter.Day;
+            long total = (long)Math.Max(0.0, seconds);
+            long rest = total % day;
+            return total / day + "d " + rest / 3600 + "h " + rest % 3600 / 60 + "m " + rest % 60 + "s";
         }
     }
 }
