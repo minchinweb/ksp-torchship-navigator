@@ -67,9 +67,11 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 - **Vessel targets** are met exactly, at zero relative speed. There is no stand-off distance.
 - Acceleration is what the user types. The window shows the engines' vacuum figure and can copy it in, but the plan holds it constant while the real figure rises as fuel burns.
 - **Climb from the ground is a guide, not a simulation.** The plan starts 1 km above the air (or terrain), at the turning speed of the launch site. `Ascent.Direction` points straight up at liftoff and tips toward the plan, 45° at a quarter of the height. Drag, heating and low sea-level thrust are not modelled. Corrections every 5 s take over on the way up.
-- Create nodes and Execute are placeholders. The user steers by the orange navball marker, or by the pitch and heading in the window.
+- Create nodes and Execute are placeholders. The user steers by the pitch and heading in the window, or lets SAS do it (next point).
+- **The burn direction is KSP's target.** `BurnTarget` is a stand-in target 1,000 km away along the burn, so the pink target marker shows it and SAS in Target mode follows it. The window remembers the real target and puts it back on arrival or when the box is unticked. Meanwhile KSP shows no approach markers for the real target, and a save made then loses it.
+- `BurnTarget` must report the ship's own orbit. KSP drops a target without an orbit driver while the ship orbits the Sun.
 - The plan assumes the ship can flip instantly.
-- The mod has not been run in KSP. Launching KSP needs the user's go-ahead. To check there: solve time on KSP's older runtime, `pqsController.radiusMax` as the terrain height, the shared orbit frame, and the navball marker's position and colour.
+- The mod has not been run in KSP. Launching KSP needs the user's go-ahead. To check there: solve time on KSP's older runtime, `pqsController.radiusMax` as the terrain height, the shared orbit frame, and that SAS follows `BurnTarget`, also around the Sun.
 
 ## Milestones
 

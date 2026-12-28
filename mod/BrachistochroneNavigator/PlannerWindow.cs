@@ -38,6 +38,7 @@ namespace BrachistochroneNavigator
         private string _altitudeText = "100";
         private string _status = "Pick a target, then press Plan.";
         private bool _keepCorrecting = true;
+        private bool _guide = true;
 
         private TransferPlan _plan;
         private string _planTarget;
@@ -45,6 +46,13 @@ namespace BrachistochroneNavigator
         private double _plannedAt;
         private bool _planFromBelow;
         private bool _taskFromBelow;
+
+        // While guiding, _burnTarget is KSP's target, and these remember the real one.
+        private ITargetable _destination;
+        private Vessel _destinationVessel;
+        private BurnTarget _burnTarget;
+        private bool _engage;
+
         private Task<TransferPlan> _task;
         private CancellationTokenSource _cancel;
 
@@ -104,10 +112,58 @@ namespace BrachistochroneNavigator
             return true;
         }
 
+        /// <summary>
+        /// Makes the burn direction KSP's target and moves it, or gives the real target back. If the user
+        /// picks another target meanwhile, that one is left alone until the next plan.
+        /// </summary>
+        public void UpdateGuidance()
+        {
+            if (FlightGlobals.fetch == null) return;
+            bool active = IsGuiding();
+            if (_burnTarget != null && !active) DestroyGuidance();
+
+            Vector3d direction;
+            bool wanted = _guide && TryGetDirection(out direction) && Planetarium.GetUniversalTime() < _plan.ArrivalTime;
+            if (!wanted)
+            {
+                if (active) StopGuiding();
+                return;
+            }
+
+            if (!active)
+            {
+                if (!_engage || TargetName() != _planTarget) return;
+                _burnTarget = new BurnTarget(FlightGlobals.ActiveVessel);
+            }
+
+            TryGetDirection(out direction);
+            _burnTarget.PointAlong(direction);
+            if (!active) FlightGlobals.fetch.SetVesselTarget(_burnTarget, true);
+            _engage = false;
+        }
+
+        /// <summary>Removes the stand-in target. KSP drops it as its target by itself.</summary>
+        public void DestroyGuidance()
+        {
+            if (_burnTarget != null) _burnTarget.Destroy();
+            _burnTarget = null;
+        }
+
         /// <summary>Stops any planning still running.</summary>
         public void Cancel()
         {
             if (_cancel != null) _cancel.Cancel();
+        }
+
+        private bool IsGuiding() =>
+            _burnTarget != null && FlightGlobals.fetch != null && ReferenceEquals(FlightGlobals.fetch.VesselTarget, _burnTarget);
+
+        private void StopGuiding()
+        {
+            Vessel vessel = FlightGlobals.ActiveVessel;
+            bool sameShip = vessel != null && vessel.id == _planVessel;
+            FlightGlobals.fetch.SetVesselTarget(sameShip ? Destination() : null, true);
+            DestroyGuidance();
         }
 
         private void DrawContents(int id)
@@ -119,10 +175,17 @@ namespace BrachistochroneNavigator
             _altitudeText = Field("Orbit altitude (km)", _altitudeText);
             GUILayout.Label("Target: " + TargetName());
             _keepCorrecting = GUILayout.Toggle(_keepCorrecting, "Keep correcting the plan while burning");
+            bool guide = GUILayout.Toggle(_guide, "Point the target marker along the burn");
+            if (guide && !_guide) _engage = true;
+            _guide = guide;
 
             if (_task == null)
             {
-                if (GUILayout.Button("Plan")) Plan();
+                if (GUILayout.Button("Plan"))
+                {
+                    _engage = true;
+                    Plan();
+                }
             }
             else if (GUILayout.Button("Cancel"))
             {
@@ -134,6 +197,9 @@ namespace BrachistochroneNavigator
                 double now = Planetarium.GetUniversalTime();
                 GUILayout.Label("Plan for: " + _planTarget);
                 DrawPointer();
+                GUILayout.Label(IsGuiding()
+                    ? "Set SAS to Target to follow the burn."
+                    : "The target marker is not showing the burn.");
                 GUILayout.Label(now < _plan.Burn.StartTime
                     ? (_planFromBelow ? "Leave the air in: " : "Burn starts in: ") + FormatDuration(_plan.Burn.StartTime - now)
                     : "Burn started: " + FormatDuration(now - _plan.Burn.StartTime) + " ago");
@@ -215,9 +281,21 @@ namespace BrachistochroneNavigator
             return result;
         }
 
-        private static ITargetable Target() => FlightGlobals.fetch != null ? FlightGlobals.fetch.VesselTarget : null;
+        private ITargetable Target()
+        {
+            if (IsGuiding()) return Destination();
+            return FlightGlobals.fetch != null ? FlightGlobals.fetch.VesselTarget : null;
+        }
 
-        private static string TargetName()
+        /// <summary>The target of the plan, or its vessel if KSP has unloaded the targeted docking port.</summary>
+        private ITargetable Destination()
+        {
+            var destination = _destination as UnityEngine.Object;
+            if (destination != null) return _destination;
+            return _destinationVessel != null ? _destinationVessel : null;
+        }
+
+        private string TargetName()
         {
             ITargetable target = Target();
             return target != null ? target.GetDisplayName().LocalizeRemoveGender() : "none";
@@ -344,6 +422,8 @@ namespace BrachistochroneNavigator
 
             if (_plan != null && (_planVessel != vessel.id || _planTarget != TargetName())) _plan = null;
             _planTarget = TargetName();
+            _destination = target;
+            _destinationVessel = target.GetVessel();
             _planVessel = vessel.id;
             _plannedAt = now;
             _taskFromBelow = below;
@@ -378,7 +458,7 @@ namespace BrachistochroneNavigator
             {
                 _plan = task.Result;
                 _planFromBelow = _taskFromBelow;
-                _status = "Plan ready. Point at the orange marker on the navball.";
+                _status = "Plan ready. Point at the target marker on the navball.";
             }
         }
 
