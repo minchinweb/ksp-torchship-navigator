@@ -40,19 +40,25 @@ namespace BrachistochroneNavigator
         public static List<Stage> Stages(Vessel vessel)
         {
             double now = FullAcceleration(vessel, false);
+            List<Stage> stages = CheatOptions.InfinitePropellant ? new List<Stage>() : Stages(vessel.VesselDeltaV);
+            if (stages.Count > 0 && now > 0.0) stages[0] = new Stage(now, stages[0].DeltaV);
+            if (stages.Count == 0 && now > 0.0) stages.Add(new Stage(now, double.PositiveInfinity));
+            return stages;
+        }
+
+        /// <summary>Stages that can burn, first to last, from KSP's figures. Also for a ship in the editor.</summary>
+        public static List<Stage> Stages(VesselDeltaV known)
+        {
             var stages = new List<Stage>();
-            VesselDeltaV known = vessel.VesselDeltaV;
-            if (!CheatOptions.InfinitePropellant && known != null && known.IsReady)
+            if (known != null && known.IsReady)
             {
                 foreach (DeltaVStageInfo stage in known.OperatingStageInfo.OrderByDescending(s => s.stage))
                 {
                     if (!(stage.deltaVinVac > 0f) || !(stage.startMass > 0f)) continue;
-                    double accel = stages.Count == 0 && now > 0.0 ? now : stage.thrustVac / (double)stage.startMass;
-                    stages.Add(new Stage(accel, stage.deltaVinVac));
+                    stages.Add(new Stage(stage.thrustVac / (double)stage.startMass, stage.deltaVinVac));
                 }
             }
 
-            if (stages.Count == 0 && now > 0.0) stages.Add(new Stage(now, double.PositiveInfinity));
             return stages;
         }
     }

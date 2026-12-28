@@ -92,7 +92,7 @@ namespace BrachistochroneNavigator
             _window.Draw();
         }
 
-        private static Texture2D MakeIcon()
+        internal static Texture2D MakeIcon()
         {
             // Placeholder icon: a plain orange square until real art exists.
             var texture = new Texture2D(38, 38, TextureFormat.ARGB32, false);

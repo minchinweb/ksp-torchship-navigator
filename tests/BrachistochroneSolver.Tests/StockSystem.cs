@@ -57,7 +57,7 @@ namespace BrachistochroneSolver.Tests
             double speed = Math.Sqrt(parent.Mu * (1.0 + e) / r);
             var position = new Vec3(r * Math.Cos(n), r * Math.Sin(n), 0.0);
             var velocity = new Vec3(-speed * Math.Sin(n) * Math.Cos(i), speed * Math.Cos(n) * Math.Cos(i), speed * Math.Sin(i));
-            bodies[name] = new SystemBody(name, parent, new KeplerOrbit(new State(position, velocity), parent.Mu, 0.0), mu, keepOut);
+            bodies[name] = new SystemBody(name, parent, new KeplerOrbit(new State(position, velocity), parent.Mu, 0.0), mu, keepOut, SphereOfInfluence[name]);
         }
     }
 }

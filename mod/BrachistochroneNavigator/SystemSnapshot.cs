@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BrachistochroneSolver;
 
 namespace BrachistochroneNavigator
@@ -23,6 +24,9 @@ namespace BrachistochroneNavigator
         public IReadOnlyList<SystemBody> Bodies => new List<SystemBody>(_bodies.Values);
 
         public SystemBody this[CelestialBody body] => _bodies[body];
+
+        /// <summary>The body with a name, or null.</summary>
+        public SystemBody Named(string name) => _bodies.Values.FirstOrDefault(b => b.Name == name);
 
         /// <summary>
         /// Position and velocity relative to the body orbited, in fixed axes. KSP gives them in axes that
@@ -61,7 +65,8 @@ namespace BrachistochroneNavigator
                 parent,
                 isStar ? null : Copy(body.orbit, time),
                 body.gravParameter,
-                KeepOutRadius(body));
+                KeepOutRadius(body),
+                isStar ? double.PositiveInfinity : body.sphereOfInfluence);
             _bodies[body] = added;
             return added;
         }

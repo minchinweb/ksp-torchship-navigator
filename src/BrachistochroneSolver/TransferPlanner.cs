@@ -29,9 +29,10 @@ namespace BrachistochroneSolver
         /// <param name="capture">Spiral flown after the burn, or null.</param>
         public TransferPlan(
             NBodyBurn burn, double accel, double clearance, SystemBody frame, ITrajectory arrival,
-            Spiral departure = null, Spiral capture = null)
+            Spiral departure = null, Spiral capture = null, bool keepsTime = false)
             : this(burn, accel, clearance, frame, arrival, departure, capture, null)
         {
+            KeepsTime = keepsTime;
         }
 
         private TransferPlan(
@@ -66,6 +67,12 @@ namespace BrachistochroneSolver
 
         /// <summary>Spiral down to the final orbit after <see cref="Burn"/>, for weak engines. Usually null.</summary>
         public Spiral Capture { get; }
+
+        /// <summary>
+        /// True for a burn that joins a path at a set time, as before and after a coast. Corrections then
+        /// change the thrust and not the time.
+        /// </summary>
+        public bool KeepsTime { get; }
 
         /// <summary>When the engines start.</summary>
         public double StartTime => Burn.StartTime - (Departure != null ? Departure.Duration : 0.0);
@@ -189,7 +196,8 @@ namespace BrachistochroneSolver
             }
 
             foreach (Vec3 v in vectors) numbers.AddRange(new[] { v.X, v.Y, v.Z });
-            return Burn.Converged + " " + string.Join(" ", numbers.Select(n => n.ToString("R", CultureInfo.InvariantCulture)));
+            return Burn.Converged + " " + string.Join(" ", numbers.Select(n => n.ToString("R", CultureInfo.InvariantCulture)))
+                + (KeepsTime ? " T" : string.Empty);
         }
 
         /// <summary>
@@ -201,7 +209,8 @@ namespace BrachistochroneSolver
         {
             string[] parts = (text ?? string.Empty).Split(' ');
             bool converged;
-            if (parts.Length != 35 || !bool.TryParse(parts[0], out converged)) return null;
+            bool keepsTime = parts.Length == 36 && parts[35] == "T";
+            if ((parts.Length != 35 && !keepsTime) || !bool.TryParse(parts[0], out converged)) return null;
 
             var n = new double[34];
             for (int i = 0; i < n.Length; i++)
@@ -220,8 +229,8 @@ namespace BrachistochroneSolver
             Spiral departure = n[6] > 0.0 ? Spiral.Create(new State(vector(4), vector(5)), n[6], n[7], false) : null;
             Spiral capture = n[8] > 0.0 ? Spiral.Create(new State(vector(6), vector(7)), n[8], n[9], true) : null;
             var end = new State(vector(2), vector(3));
-            ITrajectory arrival = capture != null ? (ITrajectory)new FixedState(end) : new KeplerOrbit(end, targetMu, n[2] + total);
-            return new TransferPlan(burn, n[0], n[1], null, arrival, departure, capture);
+            ITrajectory arrival = capture != null ? (ITrajectory)new FixedState(end) : new Conic(end, targetMu, n[2] + total);
+            return new TransferPlan(burn, n[0], n[1], null, arrival, departure, capture, keepsTime);
         }
 
         /// <summary>Body at the origin of the frame the burn was solved in.</summary>
@@ -373,7 +382,7 @@ namespace BrachistochroneSolver
                 if (burn == null || !burn.Converged) return null;
                 double clearance = ArrivalPhaseSearch.Clearance(burn, keepOut);
                 if (clearance < 0.0) return null;
-                var plan = new TransferPlan(burn, 0.0, clearance, body, orbit);
+                var plan = new TransferPlan(burn, 0.0, clearance, body, orbit, keepsTime: true);
                 return Math.Max(plan.AccelAt(start), plan.AccelAt(start + time)) <= accel ? plan : null;
             };
 
@@ -459,26 +468,22 @@ namespace BrachistochroneSolver
             var start = new State(ship.Position + body.PositionAt(time), ship.Velocity + body.VelocityAt(time));
             var goal = new ChainedTrajectory(frame.TrajectoryOf(target), arrival);
 
-            bool braking = !plan.FlipTime.HasValue || time >= plan.FlipTime.Value - 0.5 * turnTime;
+            bool braking = plan.KeepsTime || !plan.FlipTime.HasValue || time >= plan.FlipTime.Value - 0.5 * turnTime;
             double left = plan.BurnEnd - time;
 
             // Far out, small misses cost nothing to correct later.
             double velocityTolerance = Math.Max(0.01, MissShare * accel * left);
             double positionTolerance = Math.Max(10.0, MissShare * accel * left * left);
             NBodyBurn burn = braking
-                ? GuidedBurnSolver.SolveBraking(start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance, previous: plan)
+                ? GuidedBurnSolver.SolveBraking(
+                    start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance,
+                    fixedTime: plan.KeepsTime, previous: plan.KeepsTime ? null : plan)
                 : GuidedBurnSolver.Solve(start, time, goal, frame.Gravity, accel, positionTolerance, velocityTolerance, previous: plan);
-
-            // A burn into orbit is not equally strong at both ends, so it keeps its arrival time instead.
-            if (braking && (burn == null || !burn.Converged))
-            {
-                burn = GuidedBurnSolver.SolveBraking(start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance, fixedTime: true);
-            }
 
             if (burn == null || !burn.Converged) return null;
 
             double clearance = ArrivalPhaseSearch.Clearance(burn, frame.KeepOuts);
-            return clearance >= 0.0 ? new TransferPlan(burn, braking ? 0.0 : accel, clearance, frame.Origin, arrival, null, plan.Capture) : null;
+            return clearance >= 0.0 ? new TransferPlan(burn, braking ? 0.0 : accel, clearance, frame.Origin, arrival, null, plan.Capture, plan.KeepsTime) : null;
         }
 
         /// <summary>Steers back to a spiral, aiming at the point on it a little way ahead.</summary>
@@ -608,7 +613,7 @@ namespace BrachistochroneSolver
             }
         }
 
-        private sealed class AtOrigin : ITrajectory
+        internal sealed class AtOrigin : ITrajectory
         {
             public static readonly AtOrigin Instance = new AtOrigin();
 

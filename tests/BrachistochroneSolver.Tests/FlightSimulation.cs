@@ -74,6 +74,9 @@ namespace BrachistochroneSolver.Tests
             }
         }
 
+        /// <summary>Changes the velocity at once, as an error after a burn.</summary>
+        public void Push(Vec3 change) => State = new State(State.Position, State.Velocity + change);
+
         private static double Angle(Vec3 a, Vec3 b) => Math.Atan2(Vec3.Cross(a, b).Length, Vec3.Dot(a, b));
 
         private void Turn(Vec3 wanted, double h)

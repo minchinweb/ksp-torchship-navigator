@@ -10,7 +10,8 @@ namespace BrachistochroneSolver
         /// <param name="orbit">Orbit relative to the parent, or null for the star.</param>
         /// <param name="mu">Gravitational parameter (m³/s²).</param>
         /// <param name="keepOutRadius">Radius the ship must stay above: surface plus terrain or atmosphere (m).</param>
-        public SystemBody(string name, SystemBody parent, ITrajectory orbit, double mu, double keepOutRadius)
+        /// <param name="sphereOfInfluence">Within this distance, KSP lets only this body pull (m).</param>
+        public SystemBody(string name, SystemBody parent, ITrajectory orbit, double mu, double keepOutRadius, double sphereOfInfluence = double.PositiveInfinity)
         {
             if ((parent == null) != (orbit == null)) throw new ArgumentException("Give both a parent and an orbit, or neither.");
 
@@ -19,6 +20,7 @@ namespace BrachistochroneSolver
             Orbit = orbit;
             Mu = mu;
             KeepOutRadius = keepOutRadius;
+            SphereOfInfluence = sphereOfInfluence;
         }
 
         public string Name { get; }
@@ -30,5 +32,7 @@ namespace BrachistochroneSolver
         public double Mu { get; }
 
         public double KeepOutRadius { get; }
+
+        public double SphereOfInfluence { get; }
     }
 }
