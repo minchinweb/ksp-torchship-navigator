@@ -27,7 +27,7 @@ Last updated: with spirals for weak engines, on `master`. New here? Start with [
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 172 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 191 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -92,6 +92,16 @@ The burn ends over the site, 1 km above the highest terrain or the air (`Landing
 - **Stages.** `Staging.WeakestAccel` plans with the weakest stage the trip will reach, from KSP's own Δv figures, or the last one could not brake in time. The player stages. Corrections use what the engines give at that moment.
 - **Fuel.** `FuelBudget.Strongest` lowers the thrust until the plan fits 95% of the fuel, less the estimated landing (`Descent.Cost`). Cost goes roughly as the square root of thrust: 1 G to the Mun takes 25.7 km/s in the test, 0.12 G takes 6.7. It takes 1 to 8 searches, up to about 15 s in KSP.
 
+## Coasting
+
+When the fuel does not cover a burn that never rests, or when the player asks, `CoastPlanner` plans a burn, a coast and a burn.
+
+- **Search.** Sudden kicks between the bodies' centres first (`Lambert`), over departure time, travel time and arrival place. The best few are then aimed exactly, with KSP's rule that one body pulls at a time.
+- **Burns.** Each kick becomes a burn that joins the coasting path at a set time, with `SolveBraking`. If it cannot catch up, as after staging, it only matches the speed (`SolveVelocity`).
+- **On the way** (`CoastPlanner.Continue`) the rest is planned again after each burn, on entering another sphere of influence, and after two thirds of each coast. Corrections under 0.15 m/s wait.
+- **In the mod**, `PlannerWindow.FollowTrip` does that, slows time warp before burns, and opens the throttle for them once the player has opened it.
+- **Before launch**, `TripEstimate` and the window in the VAB and SPH (`EditorPlanner`) add up a trip's parts.
+
 ## Climbing
 
 - **Into orbit around the same body** (`Climb.ToOrbit`) it is a usual launch: climb along the orbit, idle once the ship will coast up to it, then `TransferPlanner.Insert`, the cheapest single burn with thrust and direction free. A burn that never rests had to fly the wrong way round to use itself up.
@@ -107,7 +117,7 @@ The burn ends over the site, 1 km above the highest terrain or the air (`Landing
 ## Known shortcuts in the shipped path
 
 - **Weak engines spiral.** When no direct burn works, `TransferPlanner` adds a `Spiral`: out along the direction of travel until thrust is twice gravity, and the same in reverse on arrival. Corrections keep the ship on it. Tested at 0.05 and 0.1 G. Weaker engines may need a spiral wider than the body's sphere of influence, which is not checked.
-- **Main burns never coast**, so they cost far more than a usual transfer. A stock rocket in low orbit with 3.1 km/s cannot go to a 2,000 km orbit this way, though a usual transfer takes about 1.5 km/s. The planner says so. Burn, coast, burn would be a new kind of plan.
+- **Coasts only between orbits.** Landing and launching still use burns that never rest, or stop in orbit first. A moon of another planet needs two plans.
 - **No spirals to a vessel.** Meeting a ship in low orbit with a weak engine still gives a rough plan.
 - **Gravity differs a little from KSP.** The planner lets the bodies on the way pull all the time. KSP switches between them at spheres of influence. Corrections should absorb this.
 - **Arrival orbits** are circular, in the plane and direction of the target's own orbit.
