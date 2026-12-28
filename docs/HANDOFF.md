@@ -12,13 +12,11 @@ The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachi
 
 ## Getting the code
 
-The repository had no remote when this was written, so it existed only at `D:\Code\ksp-brachistochrone-nav`. To move it, make a single file that holds all history:
+The repository is private on GitHub, so sign in as its owner first (`gh auth login`). The branch is `master`.
 
 ```powershell
-git -C D:\Code\ksp-brachistochrone-nav bundle create D:\Code\ksp-brachistochrone-nav.bundle --all
+gh repo clone minchinweb/ksp-brachistochrone-nav
 ```
-
-On the other computer, `git clone -b master ksp-brachistochrone-nav.bundle`.
 
 ## What runs without KSP
 
