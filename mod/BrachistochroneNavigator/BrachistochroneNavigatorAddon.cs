@@ -24,6 +24,7 @@ namespace BrachistochroneNavigator
 
         private void OnDestroy()
         {
+            _window.Cancel();
             GameEvents.onGUIApplicationLauncherReady.Remove(AddButton);
             if (_button != null && ApplicationLauncher.Instance != null)
             {
@@ -54,6 +55,11 @@ namespace BrachistochroneNavigator
         private void HideWindow()
         {
             _window.Visible = false;
+        }
+
+        private void Update()
+        {
+            _window.Update();
         }
 
         private void OnGUI()

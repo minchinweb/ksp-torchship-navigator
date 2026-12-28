@@ -9,14 +9,17 @@ namespace BrachistochroneSolver
     /// </summary>
     public sealed class NBodyBurn
     {
+        private readonly Vec3[] _costateSamples;
+
         public NBodyBurn(
             bool converged,
             double totalTime,
             Vec3 d,
             Vec3 c,
             double startTime,
-            double sampleStep,
-            Vec3[] thrustSamples,
+            double[] sampleTimes,
+            Vec3[] positionSamples,
+            Vec3[] costateSamples,
             int iterations,
             double positionError,
             double velocityError)
@@ -26,8 +29,9 @@ namespace BrachistochroneSolver
             D = d;
             C = c;
             StartTime = startTime;
-            SampleStep = sampleStep;
-            ThrustSamples = thrustSamples;
+            SampleTimes = sampleTimes;
+            PositionSamples = positionSamples;
+            _costateSamples = costateSamples;
             Iterations = iterations;
             PositionError = positionError;
             VelocityError = velocityError;
@@ -48,11 +52,13 @@ namespace BrachistochroneSolver
         /// <summary>Burn start time (s).</summary>
         public double StartTime { get; }
 
-        /// <summary>Time between thrust samples (s).</summary>
-        public double SampleStep { get; }
+        /// <summary>
+        /// Time of each path sample, in seconds after the burn starts, both ends included.
+        /// </summary>
+        public double[] SampleTimes { get; }
 
-        /// <summary>Unit thrust direction at each sample, from time 0 to the end of the burn.</summary>
-        public Vec3[] ThrustSamples { get; }
+        /// <summary>Ship position in the integration frame at each of <see cref="SampleTimes"/>.</summary>
+        public Vec3[] PositionSamples { get; }
 
         public int Iterations { get; }
 
@@ -65,10 +71,15 @@ namespace BrachistochroneSolver
         /// <summary>Unit thrust direction at <paramref name="elapsed"/> seconds after the burn starts.</summary>
         public Vec3 ThrustDirectionAt(double elapsed)
         {
-            if (ThrustSamples.Length == 0) return Vec3.Zero;
-            int index = (int)Math.Round(elapsed / SampleStep);
-            index = Math.Max(0, Math.Min(ThrustSamples.Length - 1, index));
-            return ThrustSamples[index];
+            int after = Array.BinarySearch(SampleTimes, elapsed);
+            if (after < 0) after = ~after;
+            after = Math.Max(1, Math.Min(SampleTimes.Length - 1, after));
+
+            // Interpolate the costate, not the direction, so that a flip between samples is kept.
+            double fraction = (elapsed - SampleTimes[after - 1]) / (SampleTimes[after] - SampleTimes[after - 1]);
+            fraction = Math.Max(0.0, Math.Min(1.0, fraction));
+            Vec3 costate = (1.0 - fraction) * _costateSamples[after - 1] + fraction * _costateSamples[after];
+            return costate.Length > 0.0 ? costate / costate.Length : Vec3.Zero;
         }
     }
 }

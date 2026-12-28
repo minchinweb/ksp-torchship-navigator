@@ -126,6 +126,12 @@ namespace BrachistochroneSolver.Tests
             NBodyBurn burn = NBodyBurnSolver.Solve(start, 0.0, laytheParking, bodies, OneG);
             Assert.True(burn.Converged, $"residual {burn.PositionError} m, {burn.VelocityError} m/s");
 
+            // The fast solver must agree on the target and lose little time to the optimum.
+            NBodyBurn guided = GuidedBurnSolver.Solve(start, 0.0, laytheParking, bodies, OneG);
+            Assert.True(guided.Converged, $"guided burn misses by {guided.PositionError} m");
+            Assert.InRange(guided.TotalTime, burn.TotalTime - 0.1, 1.005 * burn.TotalTime);
+            _output.WriteLine($"leg guided: {guided.TotalTime - burn.TotalTime:F2} s slower than the optimum");
+
             // Independent check: fly the same costates with eight times the steps.
             NBodyBurnSolver.Propagate(start, 0.0, bodies, OneG, burn.D, burn.C, burn.TotalTime, 16000, 1.0,
                 out Vec3 rEnd, out Vec3 vEnd, out _);

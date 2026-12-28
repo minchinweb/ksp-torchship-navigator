@@ -65,7 +65,7 @@ namespace BrachistochroneSolver
             Func<double, ArrivalPhaseCandidate> evaluate = phase =>
             {
                 NBodyBurn burn = NBodyBurnSolver.Solve(start, startTime, targetAtPhase(phase), bodies, accel);
-                double clearance = burn.Converged ? Clearance(start, burn, bodies, keepOuts, accel) : double.NaN;
+                double clearance = burn.Converged ? Clearance(burn, keepOuts) : double.NaN;
                 return new ArrivalPhaseCandidate(phase, burn, clearance);
             };
 
@@ -94,23 +94,18 @@ namespace BrachistochroneSolver
 
         /// <summary>
         /// Smallest distance from the burn's path to any keep-out sphere's surface (m), negative inside one.
-        /// The path is taken as straight, relative to the body, between integration steps.
+        /// The path is taken as straight, relative to the body, between the burn's samples.
         /// </summary>
-        public static double Clearance(
-            State start,
-            NBodyBurn burn,
-            IReadOnlyList<GravitySource> bodies,
-            IReadOnlyList<KeepOut> keepOuts,
-            double accel)
+        public static double Clearance(NBodyBurn burn, IReadOnlyList<KeepOut> keepOuts)
         {
-            Vec3[] path = NBodyBurnSolver.Path(start, bodies, accel, burn);
+            Vec3[] path = burn.PositionSamples;
             double clearance = double.PositiveInfinity;
             foreach (KeepOut keepOut in keepOuts)
             {
                 Vec3 previous = path[0] - keepOut.Trajectory.PositionAt(burn.StartTime);
                 for (int i = 1; i < path.Length; i++)
                 {
-                    Vec3 current = path[i] - keepOut.Trajectory.PositionAt(burn.StartTime + i * burn.SampleStep);
+                    Vec3 current = path[i] - keepOut.Trajectory.PositionAt(burn.StartTime + burn.SampleTimes[i]);
                     clearance = Math.Min(clearance, DistanceToOrigin(previous, current) - keepOut.Radius);
                     previous = current;
                 }

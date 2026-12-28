@@ -58,12 +58,12 @@ namespace BrachistochroneSolver
             {
                 // No gravity: the seed is already the solution. Return it with the end-state errors
                 // from integration.
-                Propagate(start, startTime, bodies, accel, seed.D, seed.C, seed.TotalTime, steps, 1.0,
-                    out Vec3 rEnd, out Vec3 vEnd, out Vec3[] samples);
+                Sample(start, startTime, bodies, accel, seed.D, seed.C, seed.TotalTime, steps,
+                    out double[] times, out Vec3[] path, out Vec3[] costates, out Vec3 rEnd, out Vec3 vEnd);
                 double positionError = (rEnd - target.PositionAt(startTime + seed.TotalTime)).Length;
                 double velocityError = (vEnd - target.VelocityAt(startTime + seed.TotalTime)).Length;
                 return new NBodyBurn(true, seed.TotalTime, seed.D, seed.C, startTime,
-                    seed.TotalTime / steps, samples, 0, positionError, velocityError);
+                    times, path, costates, 0, positionError, velocityError);
             }
 
             double[] x0 = seed.Converged
@@ -78,7 +78,7 @@ namespace BrachistochroneSolver
         /// iterating that time. The burn is solved in the frame moving with the target's arrival velocity,
         /// so the target may turn during the burn.
         /// </summary>
-        private static Burn3D GravityFreeSeed(
+        internal static Burn3D GravityFreeSeed(
             State start,
             double startTime,
             ITrajectory target,
@@ -155,12 +155,13 @@ namespace BrachistochroneSolver
             Vec3 c = new Vec3(x[3], x[4], x[5]);
             double total = x[6];
 
-            Propagate(start, startTime, bodies, accel, d, c, total, steps, 1.0, out Vec3 rEnd, out Vec3 vEnd, out Vec3[] samples);
+            Sample(start, startTime, bodies, accel, d, c, total, steps,
+                out double[] times, out Vec3[] path, out Vec3[] costates, out Vec3 rEnd, out Vec3 vEnd);
             double positionError = (rEnd - target.PositionAt(startTime + total)).Length;
             double velocityError = (vEnd - target.VelocityAt(startTime + total)).Length;
 
             bool converged = norm <= 1e-6 && total > 0.0;
-            return new NBodyBurn(converged, total, d, c, startTime, total / steps, samples, totalIterations, positionError, velocityError);
+            return new NBodyBurn(converged, total, d, c, startTime, times, path, costates, totalIterations, positionError, velocityError);
         }
 
         /// <summary>
@@ -181,16 +182,20 @@ namespace BrachistochroneSolver
             out Vec3 vEnd,
             out Vec3[] thrustSamples)
         {
-            Propagate(start, startTime, bodies, accel, d, c, total, steps, gravityScale, null, out rEnd, out vEnd, out thrustSamples);
+            Propagate(start, startTime, bodies, accel, d, c, total, steps, gravityScale, null, null, out rEnd, out vEnd, out thrustSamples);
         }
 
-        /// <summary>Ship position at each of the burn's sample times, start and end included.</summary>
-        internal static Vec3[] Path(State start, IReadOnlyList<GravitySource> bodies, double accel, NBodyBurn burn)
+        /// <summary>Flies the burn and records the time, position and velocity costate at every step.</summary>
+        private static void Sample(
+            State start, double startTime, IReadOnlyList<GravitySource> bodies, double accel, Vec3 d, Vec3 c, double total, int steps,
+            out double[] times, out Vec3[] path, out Vec3[] costates, out Vec3 rEnd, out Vec3 vEnd)
         {
-            int steps = burn.ThrustSamples.Length - 1;
-            var positions = new Vec3[steps + 1];
-            Propagate(start, burn.StartTime, bodies, accel, burn.D, burn.C, burn.TotalTime, steps, 1.0, positions, out _, out _, out _);
-            return positions;
+            times = new double[steps + 1];
+            for (int i = 0; i <= steps; i++) times[i] = total * i / steps;
+            path = new Vec3[steps + 1];
+            costates = new Vec3[steps + 1];
+            costates[0] = c;
+            Propagate(start, startTime, bodies, accel, d, c, total, steps, 1.0, path, costates, out rEnd, out vEnd, out _);
         }
 
         private static void Propagate(
@@ -204,6 +209,7 @@ namespace BrachistochroneSolver
             int steps,
             double gravityScale,
             Vec3[] positionSamples,
+            Vec3[] costateSamples,
             out Vec3 rEnd,
             out Vec3 vEnd,
             out Vec3[] thrustSamples)
@@ -256,6 +262,7 @@ namespace BrachistochroneSolver
 
                 thrustSamples[i + 1] = Thrust(y, accel);
                 if (positionSamples != null) positionSamples[i + 1] = new Vec3(y[0], y[1], y[2]);
+                if (costateSamples != null) costateSamples[i + 1] = new Vec3(y[9], y[10], y[11]);
             }
 
             rEnd = new Vec3(y[0], y[1], y[2]);
@@ -318,8 +325,9 @@ namespace BrachistochroneSolver
                 double dist2 = Vec3.Dot(delta, delta);
                 double dist = Math.Sqrt(dist2);
                 double mu = body.Mu * gravityScale;
-                double inv3 = 1.0 / (dist2 * dist);
-                double inv5 = inv3 / dist2;
+                bool inside = dist < body.Radius;
+                double inv3 = inside ? 1.0 / (body.Radius * body.Radius * body.Radius) : 1.0 / (dist2 * dist);
+                double inv5 = inside ? 0.0 : inv3 / dist2;
 
                 gravity = gravity - (mu * inv3) * delta;
 

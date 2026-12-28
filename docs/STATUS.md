@@ -1,6 +1,6 @@
 # Status: brachistochrone burns in KSP
 
-Last updated: with the arrival-phase search, on `master`.
+Last updated: with the fast planner in the mod, on `master`.
 
 ## Summary
 
@@ -8,7 +8,8 @@ Last updated: with the arrival-phase search, on `master`.
 - Mun to the Jool sphere-of-influence edge converges, and re-solving that leg from a perturbed state converges too.
 - Jool to Laythe's 600 km parking orbit converges as one continuous burn, about 8.6 to 8.8 hours, for the four orbit phases tested.
 - `ArrivalPhaseSearch` picks the fastest arrival point on the orbit whose path stays out of Jool, Laythe and their atmospheres. It takes about 4 s in a Release build on 12 threads.
-- The KSP mod builds and has a raw planner window, but it still uses the gravity-free 3-D solver and has not been run in game.
+- `TransferPlanner` plans between any two orbits in a star system, from 0.3 to 150 G in the tests, in about 0.1 to 3 s on 6 threads. It uses `GuidedBurnSolver`, not the exact solver.
+- The KSP mod uses `TransferPlanner` in the background and can keep correcting during a burn. It builds, but has not been run in game.
 
 ## What works (tests in `tests/BrachistochroneSolver.Tests`)
 
@@ -24,7 +25,7 @@ Last updated: with the arrival-phase search, on `master`.
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 44 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 61 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -43,15 +44,30 @@ The tests also had wrong constants: Jool's Î¼ was 100 times too big (now 2.8253Ã
 
 - **`NBodyBurnSolver` alone does not check for collisions.** At some arrival phases its path goes through Laythe. Use `ArrivalPhaseSearch` with a `KeepOut` per body.
 - The search tries 24 phases and refines around the fastest. Only the arrival phase is free: the start time and state are fixed.
-- Phases are solved in parallel, so trajectories must be safe to call from several threads. The mod's `OrbitTrajectory` has not been checked for this.
+- Phases are solved in parallel, so trajectories must be safe to call from several threads. The mod copies KSP's orbits into `KeplerOrbit` for this.
 - Solutions are not proven to be the global fastest.
+
+## The fast planner
+
+A ship that is always thrusting can correct on the way, so a good direction now beats an exact answer later.
+
+- **Method.** `GuidedBurnSolver` works like the Shuttle's Powered Explicit Guidance (PEG): solve the burn without gravity, fly that through gravity, move the aim point by the miss, repeat. Broyden's method makes it settle in about 10 rounds, 20 to 30 ms.
+- **Cost.** In the four stage-two cases it is 0 to 8 s slower than the optimum over 31,000 s.
+- **Why not the exact solver.** `NBodyBurnSolver` fails when both ends are close to a planet, such as low Kerbin orbit to Laythe, after about 20 s. Meeting in the middle from both ends did not fix that and was dropped. It is kept as the reference for how good the fast plans are.
+- **Search.** 12 departure points in one revolution times 12 arrival points. The earliest arrival that stays clear of every body wins.
+- **Tables.** Precalculated tables for the stock system are possible, but not needed at this speed, and would not cover modded planets. They may suit a search for the best departure day.
+
+Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), [survey of low-thrust methods](https://www.mdpi.com/2226-4310/8/3/88).
 
 ## Known shortcuts in the shipped path
 
-- The KSP mod's planner (`PlannerWindow`, `ArrivalSolver3D`) uses the gravity-free 3-D solver. Moon-to-moon planning ignores the parent body's gravity. The error for a 30-minute Mun-to-Minmus transfer is about 40 km.
-- Create nodes and Execute are placeholders.
-- Re-planning during the burn (milestone 6) is not started.
-- The mod has not been run in KSP. Launching KSP needs the user's go-ahead.
+- **Weak thrust from low orbit gives a rough plan.** At 0.1 G the ship has to spiral out, which one smooth burn cannot do. The window says how far it misses. Whether corrections alone get it there has not been simulated.
+- **Gravity differs a little from KSP.** The planner lets the bodies on the way pull all the time. KSP switches between them at spheres of influence. Corrections should absorb this.
+- **Arrival orbits** are circular, in the plane and direction of the target's own orbit.
+- **Vessel targets** are met exactly, at zero relative speed. There is no stand-off distance.
+- Acceleration is what the user types. It is not checked against the engines.
+- Create nodes and Execute are placeholders, so the user still has to steer.
+- The mod has not been run in KSP. Launching KSP needs the user's go-ahead. To check there: solve time on KSP's older runtime, `pqsController.radiusMax` as the terrain height, and the shared orbit frame.
 
 ## Milestones
 
@@ -62,12 +78,12 @@ The tests also had wrong constants: Jool's Î¼ was 100 times too big (now 2.8253Ã
 | 3-D gravity-free solver | Done |
 | Frames, moon-to-moon, landing profile | Done |
 | KSP glue and raw UI | Built, not run in game |
-| Re-planning during burn | Not started |
+| Re-planning during burn | Built in the planner window, not run in game or simulated |
 | N-body solver: stage one (Mun to Jool) | Done |
 | N-body solver: stage two (Jool to Laythe orbit) | Done |
 | Choose the arrival phase, avoiding collisions | Done |
 | Pass-through to landing or a moon | Not started |
-| Inter-system planner in the mod | Not started |
+| Inter-system planner in the mod | Built, not run in game |
 
 ## Decisions so far
 
@@ -80,7 +96,6 @@ The tests also had wrong constants: Jool's Î¼ was 100 times too big (now 2.8253Ã
 ## Open questions
 
 - Acceptable accuracy for the final orbit match (current test: 100 m, 0.1 m/s).
-- Whether the mod should use the N-body solver for all transfers, or only the inter-system ones.
 - How much re-planning is needed in flight, given the recalculation approach.
 
 ## Commits
@@ -98,6 +113,7 @@ The tests also had wrong constants: Jool's Î¼ was 100 times too big (now 2.8253Ã
 | `2a2d521` | Re-solve test for stage one from a perturbed state |
 | `24a3e70` | Stage-two three-leg test, failing |
 | `c26d009` | Stage two solved as one continuous burn |
-| (this commit) | Arrival-phase search with keep-out spheres |
+| `b18dd0d` | Arrival-phase search with keep-out spheres |
+| (this commit) | Fast planner, used by the mod |
 
 The first three commits do not carry the model attribution line; the user has not asked for them to be amended.
