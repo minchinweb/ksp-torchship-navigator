@@ -105,6 +105,16 @@ Later, or with KSP: autopilot, planned path on the map, search for the best depa
 
 The launch button in the pad dialog only took clicks near its upper left corner (1020, 188 in a 1456-wide screenshot). Driving KSP by mouse: the first click after switching to its window is lost, and toolbar buttons need the button held about 0.4 s, as does everything on the launch pad, where frames are slow. Closing Waypoint Manager with its X leaves its toolbar button pressed, so opening it again takes two presses. The fuel cheat is off again after each restart.
 
+## In progress (2026-12-28)
+
+Burn, coast, burn (`CoastPlanner`, `Conic`) and the trip planner in the VAB (`EditorPlanner`, `TripEstimate`) are built, tested (191 tests pass) and committed.
+
+- **VAB window: checked in KSP.** For a stock Kerbal X, a Mun landing and return: needs 7,325 m/s with the engines resting, has 6,757.
+- **First trip with a coast, Kerbal X from low orbit to the Mun, failed.** KSP closed the throttle in time warp, and staging in the middle of the first burn left it 50 m/s short, with no correction after. All three are fixed, with tests. The second flight was under way when this was written.
+- **Still to fly:** that trip to its end, and a landing that arrives already falling.
+- Test save: `navtest`. Its quicksave is the Kerbal X in a 100 km orbit with 3,129 m/s. Copy `quicksave.sfs` over `persistent.sfs` to start there.
+- Driving KSP: mod toolbar buttons sometimes need a double-click, and buttons in the VAB a press of over a second.
+
 ## Checklist for KSP
 
 Use the clean copy `KSP-dev-stock\`, never the user's modded install. The user has allowed launching it, and adding mods to it. Look for exceptions in `KSP.log` after each step.
