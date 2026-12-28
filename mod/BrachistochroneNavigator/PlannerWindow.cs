@@ -142,6 +142,19 @@ namespace BrachistochroneNavigator
             _engage = false;
         }
 
+        /// <summary>Shows the burn and the real target on the map while guiding. Call from OnGUI.</summary>
+        public void DrawMap()
+        {
+            Vector3d direction;
+            if (!MapView.MapIsEnabled || !IsGuiding() || !TryGetDirection(out direction)) return;
+
+            Vector3d? place = null;
+            var body = Destination() as CelestialBody;
+            if (body != null) place = body.position;
+            else if (_destinationVessel != null) place = _destinationVessel.GetWorldPos3D();
+            MapMarkers.Draw(FlightGlobals.ActiveVessel.GetWorldPos3D(), direction, place, _planTarget);
+        }
+
         /// <summary>Removes the stand-in target. KSP drops it as its target by itself.</summary>
         public void DestroyGuidance()
         {

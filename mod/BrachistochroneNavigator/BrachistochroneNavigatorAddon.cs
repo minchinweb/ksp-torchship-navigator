@@ -76,6 +76,7 @@ namespace BrachistochroneNavigator
 
         private void OnGUI()
         {
+            _window.DrawMap();
             _window.Draw();
         }
 
