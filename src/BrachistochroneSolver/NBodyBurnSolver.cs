@@ -7,7 +7,8 @@ namespace BrachistochroneSolver
     /// Time-optimal constant-thrust burn to a moving target under the gravity of several bodies.
     /// Unknowns are the initial costates λr(0), λv(0) and the burn time T. Equations are the end
     /// position and velocity matching the target at T, plus |λv(0)| = 1. Solved by Newton iteration
-    /// over an RK4 integration of the 12-dimensional state-and-costate system.
+    /// over an integration of the 12-dimensional state-and-costate system: thrust in closed form within
+    /// each step (<see cref="ThrustArc"/>), gravity and the costates by RK4.
     /// </summary>
     /// <remarks>
     /// The target's position and velocity are evaluated at the actual arrival time, so no separate
@@ -20,8 +21,14 @@ namespace BrachistochroneSolver
     {
         private const int DefaultSteps = 2000;
         private const int MaxIterations = 60;
-        private const double Tolerance = 1e-7;
-        private static readonly double[] ContinuationSchedule = { 1e-3, 0.1, 0.3, 0.6, 1.0 };
+        private const double Tolerance = 1e-10;
+        private const int MaxSeedIterations = 30;
+        private const double SeedTimeTolerance = 1e-6;
+        private const double RampTolerance = 1e-6;
+        private const int RampIterations = 12;
+        private const int EasyIterations = 4;
+        private const double FirstRampStep = 0.1;
+        private const double MinRampStep = 1e-3;
 
         /// <summary>
         /// Solves the burn, seeded from the gravity-free solution in the target's frame.
@@ -44,17 +51,13 @@ namespace BrachistochroneSolver
             if (bodies == null) throw new ArgumentNullException(nameof(bodies));
             if (!(accel > 0.0)) throw new ArgumentOutOfRangeException(nameof(accel), "Acceleration must be positive.");
 
-            Vec3 relativePosition = start.Position - target.PositionAt(startTime);
+            // Seed with the gravity-free solution.
+            Burn3D seed = GravityFreeSeed(start, startTime, target, accel, out Vec3 relativePosition, out Vec3 relativeVelocity);
             double distance = relativePosition.Length;
-            double firstTime = 2.0 * Math.Sqrt(distance / accel);
-            Vec3 relativeVelocity = start.Velocity - target.VelocityAt(startTime + firstTime);
-
-            // Seed with the gravity-free solution in the target's frame.
-            Burn3D seed = Brachistochrone3D.Solve(relativePosition, relativeVelocity, accel);
             if (bodies.Count == 0 && seed.Converged)
             {
-                // No gravity: the closed-form solution is exact, and Newton cannot improve on it
-                // because of the thrust switch. Return it with the end-state errors from integration.
+                // No gravity: the seed is already the solution. Return it with the end-state errors
+                // from integration.
                 Propagate(start, startTime, bodies, accel, seed.D, seed.C, seed.TotalTime, steps, 1.0,
                     out Vec3 rEnd, out Vec3 vEnd, out Vec3[] samples);
                 double positionError = (rEnd - target.PositionAt(startTime + seed.TotalTime)).Length;
@@ -68,6 +71,35 @@ namespace BrachistochroneSolver
                 : FallbackSeed(relativePosition, relativeVelocity, accel, distance);
 
             return SolveFrom(x0, start, startTime, target, bodies, accel, steps);
+        }
+
+        /// <summary>
+        /// Gravity-free burn that meets the target's position and velocity at the arrival time, found by
+        /// iterating that time. The burn is solved in the frame moving with the target's arrival velocity,
+        /// so the target may turn during the burn.
+        /// </summary>
+        private static Burn3D GravityFreeSeed(
+            State start,
+            double startTime,
+            ITrajectory target,
+            double accel,
+            out Vec3 relativePosition,
+            out Vec3 relativeVelocity)
+        {
+            double total = 2.0 * Math.Sqrt((start.Position - target.PositionAt(startTime)).Length / accel);
+            for (int i = 1; ; i++)
+            {
+                Vec3 arrivalVelocity = target.VelocityAt(startTime + total);
+                relativePosition = start.Position - (target.PositionAt(startTime + total) - total * arrivalVelocity);
+                relativeVelocity = start.Velocity - arrivalVelocity;
+                Burn3D seed = Brachistochrone3D.Solve(relativePosition, relativeVelocity, accel);
+                if (!seed.Converged || Math.Abs(seed.TotalTime - total) < SeedTimeTolerance || i == MaxSeedIterations)
+                {
+                    return seed;
+                }
+
+                total = seed.TotalTime;
+            }
         }
 
         private static NBodyBurn SolveFrom(
@@ -86,18 +118,38 @@ namespace BrachistochroneSolver
             double timeScale = Math.Max(x0[6], 1.0);
             var scale = new[] { 1.0 / timeScale, 1.0 / timeScale, 1.0 / timeScale, 1.0, 1.0, 1.0, timeScale };
 
-            double[] x = x0;
-            int totalIterations = 0;
-            double norm = double.PositiveInfinity;
-            foreach (double gravityScale in ContinuationSchedule)
-            {
-                double stepScale = gravityScale;
-                Func<double[], double[]> residual = unknowns => Residual(
-                    unknowns, start, startTime, target, bodies, accel, steps, lengthScale, velocityScale, stepScale);
+            Func<double, Func<double[], double[]>> residualAt = gravityScale => unknowns => Residual(
+                unknowns, start, startTime, target, bodies, accel, steps, lengthScale, velocityScale, gravityScale);
 
-                x = NewtonSolver.Solve(residual, x, scale, MaxIterations, Tolerance, out int iterations, out norm);
+            // Continuation in gravity. Only a converged solution is used as the next starting point: a
+            // failed step is retried at half the size, and the guess is extrapolated from the last two.
+            double[] x = NewtonSolver.Solve(residualAt(0.0), x0, scale, MaxIterations, RampTolerance, out int totalIterations, out double norm);
+            double[] previous = null;
+            double reached = 0.0;
+            double previousReached = 0.0;
+            double step = FirstRampStep;
+            while (reached < 1.0 && step >= MinRampStep)
+            {
+                double next = Math.Min(1.0, reached + step);
+                double[] guess = previous == null ? x : Extrapolate(previous, previousReached, x, reached, next);
+                double[] solution = NewtonSolver.Solve(residualAt(next), guess, scale, RampIterations, RampTolerance, out int iterations, out double rampNorm);
                 totalIterations += iterations;
+                if (rampNorm > RampTolerance)
+                {
+                    step *= 0.5;
+                    continue;
+                }
+
+                previous = x;
+                previousReached = reached;
+                x = solution;
+                reached = next;
+                if (iterations <= EasyIterations) step *= 2.0;
             }
+
+            // Full gravity, to full accuracy.
+            x = NewtonSolver.Solve(residualAt(1.0), x, scale, MaxIterations, Tolerance, out int finalIterations, out norm);
+            totalIterations += finalIterations;
 
             Vec3 d = new Vec3(x[0], x[1], x[2]);
             Vec3 c = new Vec3(x[3], x[4], x[5]);
@@ -148,18 +200,31 @@ namespace BrachistochroneSolver
             for (int i = 0; i < steps; i++)
             {
                 double t = i * h;
-                Derivative(y, startTime + t, bodies, accel, gravityScale, k1);
+
+                // Thrust along the straight-line costate λv − λr·τ is integrated exactly. RK4 carries the
+                // rest: gravity, the costates, and the thrust change from the costate's curvature.
+                Vec3 lr = new Vec3(y[6], y[7], y[8]);
+                Vec3 lv = new Vec3(y[9], y[10], y[11]);
+                Vec3 lvHalf = lv - 0.5 * h * lr;
+                Vec3 lvFull = lv - h * lr;
+                ThrustArc.Integrate(lv, lr, accel, 0.5 * h, out Vec3 rHalf, out _);
+                ThrustArc.Integrate(lv, lr, accel, h, out Vec3 rFull, out Vec3 vFull);
+
+                Derivative(y, Vec3.Zero, lv, startTime + t, bodies, accel, gravityScale, k1);
                 Offset(y, 0.5 * h, k1, tmp);
-                Derivative(tmp, startTime + t + 0.5 * h, bodies, accel, gravityScale, k2);
+                Derivative(tmp, rHalf, lvHalf, startTime + t + 0.5 * h, bodies, accel, gravityScale, k2);
                 Offset(y, 0.5 * h, k2, tmp);
-                Derivative(tmp, startTime + t + 0.5 * h, bodies, accel, gravityScale, k3);
+                Derivative(tmp, rHalf, lvHalf, startTime + t + 0.5 * h, bodies, accel, gravityScale, k3);
                 Offset(y, h, k3, tmp);
-                Derivative(tmp, startTime + t + h, bodies, accel, gravityScale, k4);
+                Derivative(tmp, rFull, lvFull, startTime + t + h, bodies, accel, gravityScale, k4);
 
                 for (int j = 0; j < 12; j++)
                 {
                     y[j] += h / 6.0 * (k1[j] + 2.0 * k2[j] + 2.0 * k3[j] + k4[j]);
                 }
+
+                y[0] += rFull.X; y[1] += rFull.Y; y[2] += rFull.Z;
+                y[3] += vFull.X; y[4] += vFull.Y; y[5] += vFull.Z;
 
                 thrustSamples[i + 1] = Thrust(y, accel);
             }
@@ -196,15 +261,22 @@ namespace BrachistochroneSolver
             return new[] { pe.X, pe.Y, pe.Z, ve.X, ve.Y, ve.Z, c.Length - 1.0 };
         }
 
+        /// <summary>
+        /// Rates of the state with the closed-form thrust taken out. <paramref name="thrustOffset"/> is the
+        /// position change from that thrust so far in the step, and <paramref name="straightLv"/> is the
+        /// costate it assumed.
+        /// </summary>
         private static void Derivative(
             double[] y,
+            Vec3 thrustOffset,
+            Vec3 straightLv,
             double t,
             IReadOnlyList<GravitySource> bodies,
             double accel,
             double gravityScale,
             double[] dy)
         {
-            Vec3 r = new Vec3(y[0], y[1], y[2]);
+            Vec3 r = new Vec3(y[0], y[1], y[2]) + thrustOffset;
             Vec3 lr = new Vec3(y[6], y[7], y[8]);
             Vec3 lv = new Vec3(y[9], y[10], y[11]);
 
@@ -234,8 +306,7 @@ namespace BrachistochroneSolver
                 }
             }
 
-            Vec3 thrust = Thrust(y, accel);
-            Vec3 velocityRate = thrust + gravity;
+            Vec3 velocityRate = gravity + (Thrust(lv, accel) - Thrust(straightLv, accel));
 
             // λr' = −Gᵀ·λv, with G symmetric
             Vec3 lrRate = new Vec3(
@@ -250,9 +321,10 @@ namespace BrachistochroneSolver
             dy[9] = -lr.X; dy[10] = -lr.Y; dy[11] = -lr.Z;
         }
 
-        private static Vec3 Thrust(double[] y, double accel)
+        private static Vec3 Thrust(double[] y, double accel) => Thrust(new Vec3(y[9], y[10], y[11]), accel);
+
+        private static Vec3 Thrust(Vec3 lv, double accel)
         {
-            Vec3 lv = new Vec3(y[9], y[10], y[11]);
             double length = lv.Length;
             return length > 0.0 ? (accel / length) * lv : Vec3.Zero;
         }
@@ -263,6 +335,14 @@ namespace BrachistochroneSolver
             {
                 result[j] = y[j] + factor * k[j];
             }
+        }
+
+        private static double[] Extrapolate(double[] from, double fromScale, double[] to, double toScale, double scale)
+        {
+            double factor = (scale - toScale) / (toScale - fromScale);
+            var result = new double[to.Length];
+            for (int i = 0; i < to.Length; i++) result[i] = to[i] + factor * (to[i] - from[i]);
+            return result;
         }
 
         private static double[] FallbackSeed(Vec3 relativePosition, Vec3 relativeVelocity, double accel, double distance)

@@ -33,7 +33,7 @@ namespace BrachistochroneSolver
 
             for (iterations = 0; iterations < maxIterations && Norm(r) > tolerance; iterations++)
             {
-                double[,] jacobian = Jacobian(residual, x, r, scale);
+                double[,] jacobian = Jacobian(residual, x, scale);
                 double[] step = Gauss(jacobian, Negate(r));
                 if (step == null) break;
 
@@ -63,19 +63,24 @@ namespace BrachistochroneSolver
             return x;
         }
 
-        private static double[,] Jacobian(Func<double[], double[]> residual, double[] x, double[] r, double[] scale)
+        private static double[,] Jacobian(Func<double[], double[]> residual, double[] x, double[] scale)
         {
+            // Central differences: N-body shooting is badly conditioned, and the error of a one-sided
+            // difference there is large enough to send Newton the wrong way.
             int n = x.Length;
             var jacobian = new double[n, n];
             for (int j = 0; j < n; j++)
             {
-                double h = 1e-7 * Math.Max(Math.Abs(x[j]), scale[j]);
-                double[] perturbed = (double[])x.Clone();
-                perturbed[j] += h;
-                double[] rp = residual(perturbed);
+                double h = 1e-8 * Math.Max(Math.Abs(x[j]), scale[j]);
+                double[] above = (double[])x.Clone();
+                above[j] += h;
+                double[] below = (double[])x.Clone();
+                below[j] -= h;
+                double[] ra = residual(above);
+                double[] rb = residual(below);
                 for (int i = 0; i < n; i++)
                 {
-                    jacobian[i, j] = (rp[i] - r[i]) / h;
+                    jacobian[i, j] = (ra[i] - rb[i]) / (above[j] - below[j]);
                 }
             }
 

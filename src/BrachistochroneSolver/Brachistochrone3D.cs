@@ -15,7 +15,6 @@ namespace BrachistochroneSolver
     public static class Brachistochrone3D
     {
         private const int Unknowns = 7; // C (3), D (3), T (1)
-        private const int DefaultSteps = 1000;
         private const int MaxIterations = 80;
         private const double ResidualTolerance = 1e-9;
 
@@ -36,8 +35,8 @@ namespace BrachistochroneSolver
             double velocityScale = Math.Sqrt(accel * lengthScale);
             Vec3 towardTarget = distance > 0.0 ? -1.0 / distance * relativePosition : Vec3.UnitX;
 
-            // Collinear motion: the thrust direction flips at a single switch time, which Newton and RK4
-            // can't resolve. The 1-D solution is exact here, so use it directly.
+            // Collinear motion: the thrust direction flips at a single switch time, where the Jacobian is
+            // singular. The 1-D solution is exact here, so use it directly.
             double speed = relativeVelocity.Length;
             Vec3 cross = Vec3.Cross(relativePosition, relativeVelocity);
             if (cross.Length <= 1e-9 * distance * speed)
@@ -170,41 +169,10 @@ namespace BrachistochroneSolver
             Vec3 c = new Vec3(x[0], x[1], x[2]);
             Vec3 d = new Vec3(x[3], x[4], x[5]);
             double total = x[6];
-            int steps = DefaultSteps;
-            double h = total / steps;
 
-            Vec3 r = r0;
-            Vec3 v = v0;
-            double t = 0.0;
-            for (int i = 0; i < steps; i++)
-            {
-                // Classic RK4 on (r, v) with thrust direction evaluated at each sub-time.
-                Vec3 k1r = v;
-                Vec3 k1v = Thrust(c, d, accel, t);
-
-                Vec3 k2r = v + 0.5 * h * k1v;
-                Vec3 k2v = Thrust(c, d, accel, t + 0.5 * h);
-
-                Vec3 k3r = v + 0.5 * h * k2v;
-                Vec3 k3v = Thrust(c, d, accel, t + 0.5 * h);
-
-                Vec3 k4r = v + h * k3v;
-                Vec3 k4v = Thrust(c, d, accel, t + h);
-
-                r = r + (h / 6.0) * (k1r + 2.0 * k2r + 2.0 * k3r + k4r);
-                v = v + (h / 6.0) * (k1v + 2.0 * k2v + 2.0 * k3v + k4v);
-                t += h;
-            }
-
-            rT = r;
-            vT = v;
-        }
-
-        private static Vec3 Thrust(Vec3 c, Vec3 d, double accel, double t)
-        {
-            Vec3 w = c - t * d;
-            double length = w.Length;
-            return length > 0.0 ? (accel / length) * w : Vec3.Zero;
+            ThrustArc.Integrate(c, d, accel, total, out Vec3 deltaR, out Vec3 deltaV);
+            rT = r0 + total * v0 + deltaR;
+            vT = v0 + deltaV;
         }
 
         private static double[,] Jacobian(

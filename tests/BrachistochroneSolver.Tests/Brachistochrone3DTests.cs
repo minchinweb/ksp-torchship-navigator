@@ -67,6 +67,23 @@ namespace BrachistochroneSolver.Tests
             Assert.True(stopwatch.ElapsedMilliseconds < 1000, $"took {stopwatch.ElapsedMilliseconds} ms");
         }
 
+        [Theory]
+        [InlineData(0.01)]
+        [InlineData(1.0)]
+        [InlineData(8.0)]
+        public void NearlyCollinear_LongBurn_ReachesRestAtTheTarget(double lateralSpeed)
+        {
+            // A tiny sideways speed makes the thrust flip almost instant, much faster than one step of
+            // a fixed-step integrator. Distances are those of the Jool approach.
+            double distance = 2.3e9;
+            var burn = Brachistochrone3D.Solve(new Vec3(distance, 0.0, 0.0), new Vec3(0.0, lateralSpeed, 0.0), OneG);
+
+            Assert.True(burn.Converged, $"position error {burn.PositionError} m, velocity error {burn.VelocityError} m/s");
+            Assert.True(burn.PositionError < 10.0, $"position error {burn.PositionError} m");
+            Assert.True(burn.VelocityError < 1e-2, $"velocity error {burn.VelocityError} m/s");
+            Assert.InRange(burn.TotalTime, 2.0 * Math.Sqrt(distance / OneG) - 1e-3, 2.0 * Math.Sqrt(distance / OneG) + 1.0);
+        }
+
         [Fact]
         public void AlreadyAtTarget_ReturnsZeroTime()
         {

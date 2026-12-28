@@ -15,7 +15,7 @@ namespace BrachistochroneSolver.Tests
         private const double MuSun = 1.1723e18;
         private const double MuKerbin = 3.5316e12;
         private const double MuMun = 6.5138e10;
-        private const double MuJool = 2.8253e16;
+        private const double MuJool = 2.8253e14;
         private const double KerbinOrbit = 13.599e9;
         private const double JoolOrbit = 68.773e9;
         private const double MunOrbit = 12.0e6;
