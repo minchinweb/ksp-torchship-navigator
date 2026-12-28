@@ -25,25 +25,38 @@ namespace BrachistochroneSolver.Tests
 
         // Push: how far off the plan the ship starts, as after a climb (m/s, and 50 m for each).
         // Fuel: share of the ship's mass burned on the way. Turn: degrees per second. Delay: seconds to plan.
+        public static readonly TheoryData<string, double, string, double, double, double, double, double, double> Trips = new()
+        {
+            { "Kerbin", 7.0e5, "Mun", 2.5e5, 1.0, 0.0, 180.0, 0.0, 0.0 },
+            { "Kerbin", 7.0e5, "Mun", 2.5e5, 1.0, 0.2, 20.0, 1.0, 0.0 },
+            { "Kerbin", 7.0e5, "Mun", 2.5e5, 1.0, 0.2, 5.0, 3.0, 0.0 },
+            { "Kerbin", 7.0e5, "Laythe", 1.1e6, 0.1, 0.2, 20.0, 1.0, 0.0 },
+            { "Kerbin", 7.0e5, "Mun", 2.5e5, 0.1, 0.2, 20.0, 1.0, 0.0 },
+            { "Kerbin", 7.0e5, "Mun", 2.5e5, 0.05, 0.2, 5.0, 3.0, 0.0 },
+            { "Mun", 3.0e5, "Minmus", 1.0e5, 0.05, 0.2, 20.0, 1.0, 0.0 },
+            { "Kerbin", 7.0e5, "Laythe", 1.1e6, 0.3, 0.2, 20.0, 1.0, 0.0 },
+            { "Kerbin", 7.0e5, "Mun", 2.5e5, 1.5, 0.2, 20.0, 1.0, 200.0 },
+            { "Kerbin", 7.0e5, "Mun", 2.5e5, 10.0, 0.2, 20.0, 1.0, 0.0 },
+            { "Kerbin", 7.0e5, "Mun", 2.5e5, 50.0, 0.0, 180.0, 0.0, 0.0 },
+            { "Kerbin", 7.0e5, "Mun", 2.5e5, 50.0, 0.2, 20.0, 1.0, 0.0 },
+            { "Mun", 3.0e5, "Minmus", 1.0e5, 1.0, 0.2, 20.0, 1.0, 0.0 },
+            { "Mun", 3.0e5, "Kerbin", 7.0e5, 1.0, 0.2, 20.0, 1.0, 0.0 },
+            { "Minmus", 1.6e5, "Kerbin", 7.0e5, 3.0, 0.2, 20.0, 1.0, 0.0 },
+            { "Kerbin", 7.0e5, "Laythe", 1.1e6, 1.0, 0.2, 20.0, 1.0, 0.0 },
+            { "Kerbin", 7.0e5, "Laythe", 1.1e6, 150.0, 0.2, 20.0, 1.0, 0.0 },
+        };
+
         [Theory]
-        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 1.0, 0.0, 180.0, 0.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 1.0, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 1.0, 0.2, 5.0, 3.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Laythe", 1.1e6, 0.1, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 0.1, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 0.05, 0.2, 5.0, 3.0, 0.0)]
-        [InlineData("Mun", 3.0e5, "Minmus", 1.0e5, 0.05, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Laythe", 1.1e6, 0.3, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 1.5, 0.2, 20.0, 1.0, 200.0)]
-        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 10.0, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 50.0, 0.0, 180.0, 0.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 50.0, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Mun", 3.0e5, "Minmus", 1.0e5, 1.0, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Mun", 3.0e5, "Kerbin", 7.0e5, 1.0, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Minmus", 1.6e5, "Kerbin", 7.0e5, 3.0, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Laythe", 1.1e6, 1.0, 0.2, 20.0, 1.0, 0.0)]
-        [InlineData("Kerbin", 7.0e5, "Laythe", 1.1e6, 150.0, 0.2, 20.0, 1.0, 0.0)]
-        public void CorrectedTrip_EndsInTheRequestedOrbit(string from, double startRadius, string to, double endRadius, double gees, double fuel, double turn, double delay, double push)
+        [MemberData(nameof(Trips))]
+        public void CorrectedTrip_EndsInTheRequestedOrbit(string from, double startRadius, string to, double endRadius, double gees, double fuel, double turn, double delay, double push) =>
+            Fly(from, startRadius, to, endRadius, gees, fuel, turn, delay, push, true);
+
+        [Theory]
+        [MemberData(nameof(Trips))]
+        public void CorrectedTrip_AtFullThrustInTheFlip_EndsInTheRequestedOrbit(string from, double startRadius, string to, double endRadius, double gees, double fuel, double turn, double delay, double push) =>
+            Fly(from, startRadius, to, endRadius, gees, fuel, turn, delay, push, false);
+
+        private void Fly(string from, double startRadius, string to, double endRadius, double gees, double fuel, double turn, double delay, double push, bool ease)
         {
             SystemBody shipBody = _bodies[from];
             SystemBody target = _bodies[to];
@@ -70,7 +83,7 @@ namespace BrachistochroneSolver.Tests
             Action<double> fly = until =>
             {
                 TransferPlan flown = plan;
-                ship.Burn(until, t => flown.DirectionAt(t, turnTime), flown.AccelAt);
+                ship.Burn(until, t => flown.DirectionAt(t, turnTime), (t, pointing) => ease ? flown.AccelAt(t, pointing, turnTime) : flown.AccelAt(t));
             };
             while (true)
             {
@@ -98,7 +111,7 @@ namespace BrachistochroneSolver.Tests
             fly(plan.ArrivalTime);
             double radius = ship.State.Position.Length;
             double speed = ship.State.Velocity.Length;
-            _output.WriteLine($"trip {from}-{to} {gees} G fuel {fuel} turn {turn} delay {delay} push {push}: spirals {plan.Capture?.Duration:F0} s in, at {ship.Body.Name}, crashed {ship.Crashed}, radius error {radius - endRadius:F0} m, " +
+            _output.WriteLine($"trip {from}-{to} {gees} G fuel {fuel} turn {turn} delay {delay} push {push} ease {ease}: spent {ship.Spent:F0} m/s, spirals {plan.Capture?.Duration:F0} s in, at {ship.Body.Name}, crashed {ship.Crashed}, radius error {radius - endRadius:F0} m, " +
                 $"speed error {speed - Math.Sqrt(target.Mu / endRadius):F2} m/s, radial {Vec3.Dot(ship.State.Position, ship.State.Velocity) / radius:F2} m/s, " +
                 $"late {ship.Time - expected:F1} s of {expected - start:F0}, {corrections} corrections, {failed} failed ({string.Join("/", failures)}, last {lastFailure}), braking up to {most:P0} throttle, {clock.Elapsed.TotalSeconds:F1} s");
             Assert.False(ship.Crashed);
@@ -109,6 +122,27 @@ namespace BrachistochroneSolver.Tests
             Assert.InRange(Vec3.Dot(ship.State.Position, ship.State.Velocity) / radius, -0.2, 0.2);
             Assert.True(ship.Time - expected < 0.02 * (expected - start), "arrives late");
             Assert.True(most <= 1.0, "needs more than full thrust");
+        }
+
+        [Fact]
+        public void AccelAt_IsLowOnlyWhileTurningAtTheFlip()
+        {
+            SystemBody kerbin = _bodies["Kerbin"];
+            var orbit = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 7.0e5, 1.0), kerbin.Mu, StartTime);
+            TransferPlan plan = TransferPlanner.ToOrbit(
+                orbit, kerbin, StartTime, orbit.Period, _bodies["Mun"], 2.5e5, new List<SystemBody>(_bodies.Values), OneG, Threads);
+            double flip = plan.FlipTime!.Value;
+            Vec3 before = plan.DirectionAt(flip - 6.0, 10.0);
+            Vec3 after = plan.DirectionAt(flip, 10.0);
+            Vec3 side = Vec3.Cross(after, new Vec3(0.3, 0.5, 0.8));
+            side = side / side.Length;
+            Func<double, Vec3> off = degrees => Math.Cos(degrees * Math.PI / 180.0) * after + Math.Sin(degrees * Math.PI / 180.0) * side;
+
+            Assert.Equal(OneG, plan.AccelAt(flip - 6.0, before, 10.0), 9);
+            Assert.Equal(OneG, plan.AccelAt(flip - 6.0, -before, 10.0), 9); // Not before the flip.
+            Assert.Equal(TransferPlan.TurningShare * OneG, plan.AccelAt(flip - 4.0, before, 10.0), 9);
+            Assert.Equal(TransferPlan.TurningShare * OneG, plan.AccelAt(flip + 20.0, off(16.0), 10.0), 9); // A slow turn.
+            Assert.Equal(OneG, plan.AccelAt(flip, off(14.0), 10.0), 9);
         }
 
         [Theory]

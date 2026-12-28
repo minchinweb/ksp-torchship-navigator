@@ -10,6 +10,12 @@ namespace BrachistochroneSolver
     /// <summary>A burn from the ship's orbit to a target orbit.</summary>
     public sealed class TransferPlan
     {
+        /// <summary>Share of the thrust kept while flipping, so that a ship steering by its engine can still turn.</summary>
+        public const double TurningShare = 0.05;
+
+        /// <summary>Thrust comes back once the ship points this close to the new direction (rad).</summary>
+        public const double TurnedAngle = 15.0 * Math.PI / 180.0;
+
         private readonly double _accel;
 
         // Short burn that brings the ship back to the spiral it is on, or null.
@@ -87,6 +93,25 @@ namespace BrachistochroneSolver
             Spiral spiral = SpiralAt(time, out elapsed);
             if (spiral == null) return BurnAccelAt(time);
             return IsTracking(time) ? (_tracking.C - (time - _tracking.StartTime) * _tracking.D).Length : spiral.Accel;
+        }
+
+        /// <summary>
+        /// Same, but throttled down to <see cref="TurningShare"/> from the start of the flip until the ship
+        /// points within <see cref="TurnedAngle"/> of the new direction, so that it does not push itself
+        /// sideways. This costs no time: thrust during a turn does not change the speed along the path anyway.
+        /// </summary>
+        /// <param name="pointing">Where the ship points, any length.</param>
+        /// <param name="turnTime">Time the ship takes to turn around (s).</param>
+        public double AccelAt(double time, Vec3 pointing, double turnTime)
+        {
+            double accel = AccelAt(time);
+            double elapsed;
+            bool flipping = IsBraking || (FlipTime.HasValue && time >= FlipTime.Value - 0.5 * turnTime);
+            if (!flipping || SpiralAt(time, out elapsed) != null) return accel;
+
+            Vec3 wanted = DirectionAt(time, turnTime);
+            double angle = Math.Atan2(Vec3.Cross(pointing, wanted).Length, Vec3.Dot(pointing, wanted));
+            return angle > TurnedAngle ? TurningShare * accel : accel;
         }
 
         private double BurnAccelAt(double time)

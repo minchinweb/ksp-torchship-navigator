@@ -44,12 +44,15 @@ namespace BrachistochroneSolver.Tests
 
         public bool Crashed { get; private set; }
 
+        /// <summary>Speed change paid for with fuel so far (m/s).</summary>
+        public double Spent { get; private set; }
+
         /// <summary>Full-throttle acceleration, which grows as mass falls (m/s²).</summary>
         public double FullAccel => _startAccel / (1.0 - _burned);
 
         /// <summary>Burns until <paramref name="until"/>, turning toward the wanted direction as fast as the ship can.</summary>
-        /// <param name="wantedAccel">Acceleration to throttle to, as far as the engines can.</param>
-        public void Burn(double until, Func<double, Vec3> direction, Func<double, double> wantedAccel)
+        /// <param name="wantedAccel">Acceleration to throttle to when pointing that way, as far as the engines can.</param>
+        public void Burn(double until, Func<double, Vec3> direction, Func<double, Vec3, double> wantedAccel)
         {
             while (Time < until)
             {
@@ -57,13 +60,15 @@ namespace BrachistochroneSolver.Tests
                 double orbitTime = Math.Sqrt(distance * distance * distance / Body.Mu);
                 double h = Math.Min(until - Time, Math.Min(10.0, 0.005 * orbitTime));
                 while (h > 1e-3 && Angle(direction(Time), direction(Time + h)) > 0.02) h *= 0.5;
-                if (Angle(_attitude, direction(Time + 0.5 * h)) > _turnRate * h || Angle(_attitude, direction(Time + h)) > _turnRate * h)
+
+                // Small steps through any real turn, also one that would fit in a single long step.
+                if (Angle(_attitude, direction(Time + 0.5 * h)) > Math.Min(0.05, _turnRate * h) || Angle(_attitude, direction(Time + h)) > _turnRate * h)
                 {
                     h = Math.Min(h, 0.05);
                 }
 
                 Turn(direction(Time + 0.5 * h), h);
-                Step(h, wantedAccel(Time + 0.5 * h));
+                Step(h, wantedAccel(Time + 0.5 * h, _attitude));
                 if (State.Position.Length < Body.KeepOutRadius) Crashed = true;
                 SwitchBody();
             }
@@ -93,6 +98,7 @@ namespace BrachistochroneSolver.Tests
             Vec3 v = State.Velocity;
             double accel = Math.Min(wantedAccel, FullAccel);
             Vec3 thrust = accel * _attitude;
+            Spent += h * accel;
             _burned += h * accel * (1.0 - _burned) / _exhaustSpeed;
             Vec3 k1 = thrust + Gravity(r);
             Vec3 k2 = thrust + Gravity(r + 0.5 * h * v);

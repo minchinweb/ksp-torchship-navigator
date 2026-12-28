@@ -69,7 +69,7 @@ namespace BrachistochroneNavigator
             AlarmClockScenario.AddAlarm(new AlarmTypeRaw
             {
                 title = FlipAlarms.Title,
-                description = "Turn the ship around soon and keep the engines burning.",
+                description = "Turn the ship around soon.",
                 ut = alarmTime,
                 eventOffset = flipTime - alarmTime,
                 vesselId = vessel.persistentId,
@@ -117,7 +117,7 @@ namespace BrachistochroneNavigator
             object id = Call("CreateAlarm", RawAlarm, FlipAlarms.Title, alarmTime);
             object alarm = Alarms().Cast<object>().First(a => Equals(Field(a, "ID"), id));
             _alarm.GetField("VesselID").SetValue(alarm, vessel.id.ToString());
-            _alarm.GetField("Notes").SetValue(alarm, "Turn the ship around soon and keep the engines burning.");
+            _alarm.GetField("Notes").SetValue(alarm, "Turn the ship around soon.");
             _alarm.GetField("AlarmMarginSecs").SetValue(alarm, flipTime - alarmTime);
         }
 

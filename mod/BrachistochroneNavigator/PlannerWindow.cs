@@ -45,6 +45,7 @@ namespace BrachistochroneNavigator
         private string _turnText = "10";
         private bool _keepCorrecting = true;
         private bool _holdThrust = true;
+        private bool _easeFlip = true;
         private bool _guide = true;
 
         // Made on first use, once KSP has loaded all mods.
@@ -242,6 +243,7 @@ namespace BrachistochroneNavigator
             node.AddValue("alarmLead", _leadText);
             node.AddValue("keepCorrecting", _keepCorrecting);
             node.AddValue("holdThrust", _holdThrust);
+            node.AddValue("easeFlip", _easeFlip);
             node.AddValue("guide", _guide);
             node.AddValue("stockAlarm", _stockAlarm);
             node.AddValue("kerbalAlarm", _kerbalAlarm);
@@ -267,6 +269,7 @@ namespace BrachistochroneNavigator
             node.TryGetValue("alarmLead", ref _leadText);
             node.TryGetValue("keepCorrecting", ref _keepCorrecting);
             node.TryGetValue("holdThrust", ref _holdThrust);
+            node.TryGetValue("easeFlip", ref _easeFlip);
             node.TryGetValue("guide", ref _guide);
             node.TryGetValue("stockAlarm", ref _stockAlarm);
             node.TryGetValue("kerbalAlarm", ref _kerbalAlarm);
@@ -362,7 +365,10 @@ namespace BrachistochroneNavigator
         private double PlannedThrottle(Vessel vessel, double time)
         {
             double full = VacuumAcceleration(vessel);
-            return full > 0.0 ? Math.Min(1.0, _plan.AccelAt(time) / full) : 1.0;
+            double wanted = _holdThrust && _easeFlip
+                ? _plan.AccelAt(time, SystemSnapshot.FromWorld(vessel.ReferenceTransform.up), TurnTime())
+                : _plan.AccelAt(time);
+            return full > 0.0 ? Math.Min(1.0, wanted / full) : 1.0;
         }
 
         private bool IsGuiding() =>
@@ -396,6 +402,7 @@ namespace BrachistochroneNavigator
             _turnText = Field("Time to turn around (s)", _turnText);
             _keepCorrecting = GUILayout.Toggle(_keepCorrecting, "Keep correcting the plan while burning");
             _holdThrust = GUILayout.Toggle(_holdThrust, "Hold the planned thrust while burning");
+            if (_holdThrust) _easeFlip = GUILayout.Toggle(_easeFlip, "Throttle down while flipping");
             bool guide = GUILayout.Toggle(_guide, "Point the target marker along the burn");
             if (guide && !_guide) _engage = true;
             _guide = guide;
