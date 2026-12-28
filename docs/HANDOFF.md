@@ -6,9 +6,9 @@ Written 2026-12-27, updated 2026-12-28 after the first flights in KSP. Read this
 
 The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachistochrone") burns: thrust all the way, flip near the middle, arrive at matching speed.
 
-- **Solver** (`src/`, plain C#): works. All 104 tests passed in the last full run.
+- **Solver** (`src/`, plain C#): works. All 140 tests passed in the last full run.
 - **Mod** (`mod/`): builds with no warnings and flies in KSP. See "Tested in KSP" below for what has and has not been checked there.
-- **Autopilot**: partly. SAS in Target mode should follow the burn, and the mod holds the planned thrust. The user starts the burn.
+- **Autopilot**: partly. SAS in Target mode follows the burn, and the mod sets the thrust, also in the climb, the flip and the landing. The user sets SAS to Target, and opens the throttle to start.
 
 ## Getting the code
 
@@ -49,9 +49,11 @@ Without KSP's DLLs the mod cannot be compiled, so avoid editing `mod/` there. Th
 | `src/.../NBodyBurnSolver.cs` | The slow, exact solver. Kept as the reference for quality |
 | `src/.../ThrustArc.cs` | Closed-form thrust. Needed because the flip can take less than one step |
 | `src/.../Spiral.cs` | Spirals out of and into orbit, for weak engines |
-| `src/.../Ascent.cs` | Pointing during the climb, and a launch site that turns with its planet |
+| `src/.../Ascent.cs` | Pointing and speed during the climb, and a launch site that turns with its planet |
+| `src/.../Descent.cs` | Steers a landing, from rest above the site to touchdown |
 | `src/.../KeplerOrbit.cs`, `SystemBody.cs` | Thread-safe copies of KSP's orbits and bodies |
 | `mod/.../PlannerWindow.cs` | The window, background planning, corrections, guidance |
+| `mod/.../LandingSite.cs` | The waypoint to land at, and the ship's height above the ground |
 | `mod/.../SystemSnapshot.cs` | Copies KSP's state. The y and z axes are swapped between world and orbit coordinates |
 | `mod/.../BurnTarget.cs` | Stand-in target along the burn, so SAS can follow it |
 | `mod/.../MapMarkers.cs` | Burn line and destination on the map |
@@ -63,11 +65,11 @@ Without KSP's DLLs the mod cannot be compiled, so avoid editing `mod/` there. Th
 
 In this order. Each ends in a test.
 
-1. **Simulate the climb.** `FlightSimulation` starts above the air. Add drag and weak sea-level thrust, and follow `Ascent.Direction`. *Check:* a trip from the pad reaches the Mun.
+1. **Arrive already falling.** The burn to a landing site ends at rest, 71 km above Kerbin, and the fall takes about 4 of the 16 minutes of a trip. End it moving down at several hundred m/s instead. A curved entry (a "reverse J-turn") could come later, but the planner would then need air. *Check:* the simulated trip plus descent is minutes shorter, and lands as softly.
 2. **Stand-off distance** for vessel targets, which plans now meet exactly. *Check:* never closer than the chosen distance.
 3. **Spirals to a vessel**, for weak engines. The spiral must end where the vessel is at that time. *Check:* a 0.1 G rendezvous in low Kerbin orbit from the Mun.
 
-Later, or with KSP: autopilot, planned path on the map, landing (`Landing.cs` exists, but the mod does not use it), search for the best departure day.
+Later, or with KSP: autopilot, planned path on the map, search for the best departure day, a cheaper launch to low orbit (the fastest one takes 8 km/s, a usual one 3.4).
 
 ## Suspected bugs, not confirmed
 
@@ -81,13 +83,20 @@ Later, or with KSP: autopilot, planned path on the map, landing (`Landing.cs` ex
 |---|---|---|
 | Low Kerbin orbit to the Mun, 1 G, 35 min | 100 km | 99.99 x 101.45 km |
 | Mun orbit to Minmus, 3 G, 41 min | 100 km | 99.97 x 101.69 km |
+| Minmus orbit to Kerbin, 9 G, 25 min | 100 km | 99.61 x 109.47 km (about 7 m/s off) |
+| Launch pad to the Mun's surface, 9 G, 16 min | waypoint | 11 m away, then 1 m with the fixes since |
+| The Mun's surface to the launch pad, 9 G, 16 min | waypoint | 81 m away, then 3 m with the fixes since |
+| Launch pad to low Kerbin orbit, 9 G, 4 min, no warp | 100 km | 99.22 x 100.07 km |
 
-- Works: planning (under 5 s), SAS following the burn and the flip, holding thrust, corrections, cutting the engine, map markers, both alarm clocks, and a plan surviving a restart of KSP.
-- Not tested: steps 6, 7 and 10 below, deleting an alarm by hand, vessel targets, weak engines, leaving Kerbin's system.
+- Works: planning (under 5 s), SAS following the burn and the flip, throttling down in the flip, holding thrust, corrections, cutting the engine, map markers, both alarm clocks, a plan surviving a restart of KSP, the "Or orbit" buttons, corrections with the target marker unticked, picking a landing site in Waypoint Manager 2.8.1, climbing and landing.
+- The trips to and from the ground had the heat cheat on, because the engine overheats when it burns for 15 minutes. The climb alone was also flown without it, on a flat path, and nothing was lost. Landing on Kerbin was not.
+- The final orbit is less exact with strong engines at 4x warp, where one physics step is 7 m/s at 9 G. Without warp it was fine. Drop to 1x before arriving.
+- The "Or orbit" button did nothing while a landing on the same body was planned. Fixed, but the fix has not been tried in KSP.
+- Not tested: step 7 and the rest of step 10 below, waiting on the pad for 10 minutes, deleting an alarm by hand, vessel targets, weak engines, ships without strong reaction wheels, sloping ground, leaving Kerbin's system.
 - KSP refuses to save while the ship accelerates, so only saving before the burn can be tested.
-- KSP drops a target that the ship orbits, directly or through moons and planets (`FlightGlobals`, decompiled). So "Target" says none after arrival, and Kerbin cannot be KSP's target from Mun orbit. The planner now remembers its own destination, and has "Or orbit" buttons for those bodies. **Built and loaded, but not flown yet.** To check: from the `navtest` save (Minmus orbit), press Kerbin, plan and fly. Also untick the target marker before entering the target's sphere of influence: corrections must go on.
+- KSP drops a target that the ship orbits, directly or through moons and planets (`FlightGlobals`, decompiled). So "Target" says none after arrival, and Kerbin cannot be KSP's target from Mun orbit. The planner remembers its own destination, and has "Or orbit" buttons for those bodies.
 
-Driving KSP by mouse: the first click after switching to its window is lost, and toolbar buttons need the button held about 0.2 s. The fuel cheat is off again after each restart.
+Driving KSP by mouse: the first click after switching to its window is lost, and toolbar buttons need the button held about 0.4 s, as does everything on the launch pad, where frames are slow. Closing Waypoint Manager with its X leaves its toolbar button pressed, so opening it again takes two presses. The fuel cheat is off again after each restart.
 
 ## Checklist for KSP
 

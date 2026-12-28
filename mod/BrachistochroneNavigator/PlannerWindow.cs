@@ -578,7 +578,7 @@ namespace BrachistochroneNavigator
             GUILayout.Label("Or orbit:", GUILayout.Width(70f));
             for (CelestialBody body = vessel.mainBody; HasParent(body); body = body.referenceBody)
             {
-                if (GUILayout.Button(NameOf(body)) && !(IsGuiding() && ReferenceEquals(Destination(), body)))
+                if (GUILayout.Button(NameOf(body)) && !(IsGuiding() && _site == null && ReferenceEquals(Destination(), body)))
                 {
                     _picked = body;
                     _pickedSite = null;
