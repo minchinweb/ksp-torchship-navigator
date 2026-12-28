@@ -1,6 +1,6 @@
 # Status: brachistochrone burns in KSP
 
-Last updated: with the fast planner in the mod, on `master`.
+Last updated: with the map markers, on `master`. New here? Start with [HANDOFF.md](HANDOFF.md).
 
 ## Summary
 
@@ -119,6 +119,8 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 | `c26d009` | Stage two solved as one continuous burn |
 | `b18dd0d` | Arrival-phase search with keep-out spheres |
 | `864c909` | Fast planner, used by the mod |
-| (this commit) | Pointer, planning from the ground, suborbital fix |
+| `a6991a5` | Pointer, planning from the ground, suborbital fix |
+| `e75f1b9` | Burn direction as KSP's target, for SAS |
+| `0203d33` | Burn direction and destination on the map |
 
 The first three commits do not carry the model attribution line; the user has not asked for them to be amended.
