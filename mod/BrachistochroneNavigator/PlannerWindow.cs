@@ -968,7 +968,7 @@ namespace BrachistochroneNavigator
                 Result found = FuelBudget.Strongest(most, budget, plan, r => r.Needed, r => r.Plan.IsRough, out accel);
                 if (found == null) return null;
                 found.Accel = accel;
-                found.Reason = accel < most ? "what the fuel allows" : reason;
+                found.Reason = !(accel < most) ? reason : found.Needed <= budget ? "what the fuel allows" : "the cheapest found";
                 found.Needed += landing;
                 found.Available = fuel;
                 return found;

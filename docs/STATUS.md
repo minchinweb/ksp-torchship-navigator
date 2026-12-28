@@ -27,7 +27,7 @@ Last updated: with spirals for weak engines, on `master`. New here? Start with [
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 144 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 172 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -78,17 +78,25 @@ The first version failed badly. Each correction searched again, so the arrival p
 
 ## Landing
 
-The burn ends at rest over the site, 1 km above the highest terrain or the air (`LandingSite.HoverPoint`). The planner treats that point like a vessel to meet. Then `Descent.Thrust` steers from what the ship measures, with no plan:
+The burn ends over the site, 1 km above the highest terrain or the air (`LandingSite.HoverPoint`), already falling at `Descent.EntrySpeed`. Ending at rest took minutes longer. The planner treats that point like a vessel to meet. Then `Descent.Thrust` steers from what the ship measures, with no plan:
 
 - **Fall, then brake.** There is a wanted speed for each height, using 60% of full thrust. The braking term must scale with the actual speed over the wanted one: with the full amount, a 10 G ship hovers at 30 m for ever.
 - **Fall slower while off to the side.** In air, a ship that leans toward the site is pushed away from it by its hull and fins. The first landing at the launch pad stood off by 81 m for that reason. The simulated side force was fitted to that flight and gave 79.9 m. With the rule, 3 m.
 - **Steering must not lift more than gravity takes back**, or a ship leaves Minmus.
 - **The site** is KSP's active navigation waypoint. Waypoint Manager uses that too, so no reference to it is needed.
-- **Limits.** Arrivals come nearly straight in, so a site on the far side has no path until the body turns. The search waits at most one turn of the ship's orbit or launch site. A weak ship can also be refused: at 2 G, a site 60° round Kerbin from the Mun has no path that stays out of the air. Slopes are not checked.
+- **Limits.** Arrivals come nearly straight in, so a site on the far side has no path until the body turns. The search waits at most one turn of the ship's orbit or launch site. Slopes are not checked.
+
+## Thrust, stages and fuel
+
+- **Thrust** comes from the engines (`Rocket`). A typed figure is optional.
+- **Stages.** `Staging.WeakestAccel` plans with the weakest stage the trip will reach, from KSP's own Δv figures, or the last one could not brake in time. The player stages. Corrections use what the engines give at that moment.
+- **Fuel.** `FuelBudget.Strongest` lowers the thrust until the plan fits 95% of the fuel, less the estimated landing (`Descent.Cost`). Cost goes roughly as the square root of thrust: 1 G to the Mun takes 25.7 km/s in the test, 0.12 G takes 6.7. It takes 1 to 8 searches, up to about 15 s in KSP.
 
 ## Climbing
 
-- **Turn.** `Ascent.Direction` goes from straight up toward the plan, 45° at a quarter of the way, measured from the ground and not from the sea.
+- **Into orbit around the same body** (`Climb.ToOrbit`) it is a usual launch: climb along the orbit, idle once the ship will coast up to it, then `TransferPlanner.Insert`, the cheapest single burn with thrust and direction free. A burn that never rests had to fly the wrong way round to use itself up.
+- **To anywhere else** (`Climb.Away`) the climb is simulated first, and the burn planned from where it ends.
+- **Turn.** `Ascent.Direction` goes from straight up toward the plan, 56° at a quarter of the way, measured from the ground and not from the sea. Turning sooner tipped ships of 1.3 to 1.5 G over. `Ascent.Nose` also holds the nose up while the ship is too slow to coast to the top.
 - **Speed.** `Ascent.Accel` keeps the air pressure below 20 kPa, and heating (√density · speed³) below a limit. At full throttle, the first launch tumbled at 5 km.
 - **Nose.** `Ascent.Steady` keeps it within 5° of the path at 20 kPa, more at less pressure.
 
@@ -99,13 +107,12 @@ The burn ends at rest over the site, 1 km above the highest terrain or the air (
 ## Known shortcuts in the shipped path
 
 - **Weak engines spiral.** When no direct burn works, `TransferPlanner` adds a `Spiral`: out along the direction of travel until thrust is twice gravity, and the same in reverse on arrival. Corrections keep the ship on it. Tested at 0.05 and 0.1 G. Weaker engines may need a spiral wider than the body's sphere of influence, which is not checked.
-- **No launch to low orbit below about 5 G.** The plan starts at rest 1 km above the air, and a weaker ship would sink back into it before it is fast enough. It should start with the upward speed of the climb instead.
+- **Main burns never coast**, so they cost far more than a usual transfer. A stock rocket in low orbit with 3.1 km/s cannot go to a 2,000 km orbit this way, though a usual transfer takes about 1.5 km/s. The planner says so. Burn, coast, burn would be a new kind of plan.
 - **No spirals to a vessel.** Meeting a ship in low orbit with a weak engine still gives a rough plan.
 - **Gravity differs a little from KSP.** The planner lets the bodies on the way pull all the time. KSP switches between them at spheres of influence. Corrections should absorb this.
 - **Arrival orbits** are circular, in the plane and direction of the target's own orbit.
 - **Vessel targets** are met exactly, at zero relative speed. There is no stand-off distance.
-- Acceleration is what the user types. The window shows the engines' vacuum figure and can copy it in. Holding the planned thrust makes up for the rise as fuel burns.
-- **The plan leaves out the climb.** It starts 1 km above the air (or terrain), at the turning speed of the launch site, and guesses the time to get there. Corrections every 5 s, by full search, take over on the way up.
+- **The planned climb is rough.** It has a guess at the drag, and the thrust at the start of it. New plans every 5 s on the way up make up for that.
 - There is no Execute button yet. The user steers by the pitch and heading in the window, or lets SAS do it (next point).
 - **The burn direction is KSP's target.** `BurnTarget` is a stand-in target 1,000 km away along the burn, so the pink target marker shows it and SAS in Target mode follows it. The window remembers the real target and puts it back on arrival or when the box is unticked. Meanwhile KSP shows no approach markers for the real target. `MapMarkers` draws the burn direction and the real target on the map instead.
 - `BurnTarget` must report the ship's own orbit. KSP drops a target without an orbit driver while the ship orbits the Sun.
@@ -135,7 +142,7 @@ The burn ends at rest over the site, 1 km above the highest terrain or the air (
 - Development uses the clean copy `KSP-dev-stock\` in this repository (not tracked by git), not the live modded install.
 - Double precision (`Vec3`). `System.Numerics.Vector3` is single precision and loses kilometres at KSP distances.
 - The stock toolbar is the default.
-- Max acceleration is entered in G. Constant thrust for now, except while flipping, climbing and descending.
+- Staging is left to the player.
 - Stage two ends in orbit or continues to landing or a moon. The burn is constant-thrust throughout; no coast or stop at intermediate points.
 
 ## Open questions
