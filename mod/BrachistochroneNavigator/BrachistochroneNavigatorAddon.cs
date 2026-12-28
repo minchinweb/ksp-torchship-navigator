@@ -69,6 +69,7 @@ namespace BrachistochroneNavigator
             if (scenario != null && scenario.Window == null && vessel != null && !vessel.packed)
             {
                 _window.Load(scenario.Loaded);
+                if (_window.Visible && _button != null) _button.SetTrue(false);
                 scenario.Window = _window;
             }
 

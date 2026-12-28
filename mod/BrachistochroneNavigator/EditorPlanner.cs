@@ -25,7 +25,7 @@ namespace BrachistochroneNavigator
         private static bool _fromGround = true;
         private static bool _land;
         private static bool _return;
-        private static string _typed = "1.0";
+        private static string _typed = "1.5";
 
         private readonly List<Line> _lines = new List<Line>();
         private Rect _window = new Rect(360f, 90f, 380f, 100f);
@@ -43,6 +43,7 @@ namespace BrachistochroneNavigator
             public double Time;
             public double Wait;
             public double BurningTime;
+            public bool TooWeak;
         }
 
         private void Start()
@@ -80,7 +81,9 @@ namespace BrachistochroneNavigator
             {
                 _lines.Clear();
                 _lines.AddRange(_task.Result);
-                _status = _lines.Any(l => double.IsNaN(l.Resting))
+                _status = _lines.Any(l => l.TooWeak)
+                    ? "The engines are too weak for a launch or landing marked n/a."
+                    : _lines.Any(l => double.IsNaN(l.Resting))
                     ? "No way found for a part marked n/a. For a moon of another planet, plan to the planet first."
                     : "Add some 10% to spare.";
             }
@@ -266,6 +269,7 @@ namespace BrachistochroneNavigator
                 {
                     TripPart launch = TripEstimate.Launch(from, fromSurface, startRadius, now, accel());
                     add(launch, launch);
+                    lines[lines.Count - 1].TooWeak = double.IsNaN(launch.DeltaV);
                 }
 
                 if (!same) travel(from, startRadius, to, endRadius);
@@ -273,6 +277,7 @@ namespace BrachistochroneNavigator
                 {
                     TripPart landing = TripEstimate.Landing(to, toSurface, endRadius, accel());
                     add(landing, landing);
+                    lines[lines.Count - 1].TooWeak = double.IsNaN(landing.DeltaV);
                 }
 
                 if (back && land)

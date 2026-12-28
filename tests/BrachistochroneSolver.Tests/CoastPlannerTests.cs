@@ -42,6 +42,61 @@ namespace BrachistochroneSolver.Tests
             Assert.Equal(path.Periapsis, path.PositionAt(low).Length, 1);
         }
 
+        // Short: what a burn fell short by, as after staging in the middle of it (m/s).
+        [Theory]
+        [InlineData("Mun", 3.0e5, 5.0)]
+        [InlineData("Mun", 3.0e5, 20.0)]
+        [InlineData("Mun", 3.0e5, 50.0)]
+        [InlineData("Mun", 3.0e5, -30.0)]
+        [InlineData("Minmus", 1.6e5, 50.0)]
+        public void Continue_RecoversFromAShortBurn(string to, double radius, double shortBy)
+        {
+            SystemBody kerbin = _bodies["Kerbin"];
+            var bodies = new List<SystemBody>(_bodies.Values);
+            var orbit = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 7.0e5, 1.0), kerbin.Mu, StartTime);
+            CoastTrip trip = CoastPlanner.Plan(orbit, orbit.Period, kerbin, StartTime, _bodies[to], radius, bodies, 15.0)!;
+            TransferPlan first = trip.Legs[0].Plan;
+            double time = first.ArrivalTime + 2.0;
+            Vec3 velocity = first.Arrival.VelocityAt(time);
+            var ship = new State(first.Arrival.PositionAt(time), velocity - (shortBy / velocity.Length) * velocity);
+            CoastTrip? rest = CoastPlanner.Continue(ship, kerbin, time, trip.Goal, 15.0);
+            Assert.NotNull(rest);
+            _output.WriteLine($"short {shortBy}: {string.Join(", ", rest!.Legs.Select(l => $"{l.Name} {l.Plan.DeltaV:F1}"))}");
+            Assert.InRange(rest.Legs[0].Plan.DeltaV, 0.9 * Math.Abs(shortBy), 2.0 * Math.Abs(shortBy) + 5.0);
+        }
+
+        // The engines stop for a few seconds in the first burn, and come back much weaker.
+        [Fact]
+        public void Burn_SurvivesStaging()
+        {
+            SystemBody kerbin = _bodies["Kerbin"];
+            var bodies = new List<SystemBody>(_bodies.Values);
+            var orbit = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 7.0e5, 1.0), kerbin.Mu, StartTime);
+            double weak = 1.59 * OneG;
+            CoastTrip trip = CoastPlanner.Plan(orbit, orbit.Period, kerbin, StartTime, _bodies["Mun"], 3.0e5, bodies, 0.95 * weak)!;
+            TransferPlan plan = trip.Legs[0].Plan;
+            double start = plan.StartTime;
+            var ship = new FlightSimulation(
+                bodies, kerbin, new State(orbit.PositionAt(start), orbit.VelocityAt(start)), start, weak, double.PositiveInfinity, 1.0, plan.DirectionAt(start, 0.0));
+            double planned = start;
+            for (double next; !double.IsPositiveInfinity(next = plan.NextCorrection(planned));)
+            {
+                TransferPlan flown = plan;
+                ship.Burn(Math.Max(next, ship.Time), t => flown.DirectionAt(t, 1.0), (t, p) => t > start + 40.0 && t < start + 42.5 ? 0.0 : flown.AccelAt(t));
+                planned = ship.Time;
+                TransferPlan? better = TransferPlanner.Correct(plan, ship.State, ship.Body, ship.Time, kerbin, plan.Arrival, bodies, 0.95 * weak, 1.0);
+                if (better != null && ship.Time > start + 43.0) Assert.InRange(better.AccelAt(ship.Time), 0.0, weak);
+                _output.WriteLine($"at {ship.Time - start:F1} s of {plan.ArrivalTime - start:F1}: {(better == null ? "failed" : $"{better.AccelAt(ship.Time) / weak:P0}")}, off {(ship.State.Velocity - plan.Arrival.VelocityAt(ship.Time)).Length:F1} m/s");
+                plan = better ?? plan;
+            }
+
+            TransferPlan last = plan;
+            ship.Burn(plan.ArrivalTime, t => last.DirectionAt(t, 1.0), (t, p) => last.AccelAt(t));
+            double off = (ship.State.Velocity - plan.Arrival.VelocityAt(ship.Time)).Length;
+            _output.WriteLine($"end: off {off:F2} m/s, {(ship.State.Position - plan.Arrival.PositionAt(ship.Time)).Length:F0} m");
+            Assert.InRange(off, 0.0, 5.0);
+        }
+
         [Fact]
         public void Legs_SurviveSaving()
         {

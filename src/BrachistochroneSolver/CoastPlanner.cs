@@ -361,6 +361,14 @@ namespace BrachistochroneSolver
         {
             end = default(State);
             double tolerance = Math.Max(1.0, 2e-9 * aim.Length);
+            if (body == centre)
+            {
+                // With one body pulling all the way, the answer is known.
+                Vec3 leave, arrive;
+                Vec3 normal = Vec3.Cross(position, velocity);
+                if (Lambert.TrySolve(position, aim, arrival - time, centre.Mu, normal, out leave, out arrive)) velocity = leave;
+            }
+
             Vec3 v = velocity;
             State now;
             if (!TryCoast(new State(position, v), time, body, centre, arrival, out now)) return false;

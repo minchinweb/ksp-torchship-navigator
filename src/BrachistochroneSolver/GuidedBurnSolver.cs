@@ -137,6 +137,38 @@ namespace BrachistochroneSolver
             return best;
         }
 
+        /// <summary>
+        /// Steady burn that reaches the target's velocity but not its place, at the time given or as soon after as
+        /// the engines can. Null when that does not settle.
+        /// </summary>
+        /// <param name="accel">Most acceleration to use (m/s²).</param>
+        public static NBodyBurn SolveVelocity(
+            State start, double startTime, ITrajectory target, IReadOnlyList<GravitySource> bodies, double timeLeft, double accel, int steps = DefaultSteps)
+        {
+            double time = Math.Max(timeLeft, 0.1);
+            Vec3 c = (target.VelocityAt(startTime + time) - start.Velocity) / time;
+            for (int i = 1; i <= MaxIterations; i++)
+            {
+                var times = new double[steps + 1];
+                var path = new Vec3[steps + 1];
+                var costates = new Vec3[steps + 1];
+                State end = Fly(start, startTime, bodies, 0.0, c, Vec3.Zero, time, times, path, costates);
+                Vec3 miss = target.VelocityAt(startTime + time) - end.Velocity;
+                if (miss.Length < 0.01 && c.Length <= 1.001 * accel)
+                {
+                    return new NBodyBurn(
+                        true, time, Vec3.Zero, c, startTime, times, path, costates, i,
+                        (end.Position - target.PositionAt(startTime + time)).Length, miss.Length);
+                }
+
+                Vec3 needed = time * c + miss;
+                time = Math.Max(timeLeft, needed.Length / accel);
+                c = needed / time;
+            }
+
+            return null;
+        }
+
         /// <summary>Burn time that makes the thrust as strong at the end as at the start, by the secant method.</summary>
         private static double BrakingTime(State start, double startTime, ITrajectory target, double guess)
         {

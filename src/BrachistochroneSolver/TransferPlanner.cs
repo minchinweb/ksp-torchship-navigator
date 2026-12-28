@@ -474,16 +474,30 @@ namespace BrachistochroneSolver
             // Far out, small misses cost nothing to correct later.
             double velocityTolerance = Math.Max(0.01, MissShare * accel * left);
             double positionTolerance = Math.Max(10.0, MissShare * accel * left * left);
-            NBodyBurn burn = braking
-                ? GuidedBurnSolver.SolveBraking(
-                    start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance,
-                    fixedTime: plan.KeepsTime, previous: plan.KeepsTime ? null : plan)
+            NBodyBurn burn = plan.KeepsTime ? JoinPath(start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance, accel)
+                : braking
+                ? GuidedBurnSolver.SolveBraking(start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance, previous: plan)
                 : GuidedBurnSolver.Solve(start, time, goal, frame.Gravity, accel, positionTolerance, velocityTolerance, previous: plan);
 
             if (burn == null || !burn.Converged) return null;
 
             double clearance = ArrivalPhaseSearch.Clearance(burn, frame.KeepOuts);
             return clearance >= 0.0 ? new TransferPlan(burn, braking ? 0.0 : accel, clearance, frame.Origin, arrival, null, plan.Capture, plan.KeepsTime) : null;
+        }
+
+        /// <summary>
+        /// Burn that joins a path on time if the engines can, or else gets just its velocity as soon as they
+        /// can. After a gap in the thrust, as for staging, the ship is a few hundred metres off the path. Making
+        /// up for that at once takes far more thrust than correcting it later.
+        /// </summary>
+        private static NBodyBurn JoinPath(
+            State start, double time, ITrajectory goal, IReadOnlyList<GravitySource> gravity, double left,
+            double positionTolerance, double velocityTolerance, double accel)
+        {
+            NBodyBurn burn = GuidedBurnSolver.SolveBraking(start, time, goal, gravity, left, positionTolerance, velocityTolerance, fixedTime: true);
+            bool possible = burn != null && burn.Converged
+                && Math.Max(burn.C.Length, (burn.C - burn.TotalTime * burn.D).Length) <= accel;
+            return possible ? burn : GuidedBurnSolver.SolveVelocity(start, time, goal, gravity, left, accel) ?? burn;
         }
 
         /// <summary>Steers back to a spiral, aiming at the point on it a little way ahead.</summary>

@@ -32,8 +32,11 @@ namespace BrachistochroneNavigator
         private const int RestAlways = 2;
 
         // Before a burn that follows a coast: end time warp (s), and leave the ship alone (s).
-        private const double WarpLead = 40.0;
+        private const double WarpLead = 75.0;
         private const double QuietTime = 90.0;
+
+        // Before trying again when the rest of a trip could not be planned (s).
+        private const double RetryTime = 60.0;
 
         // Share of the fuel to plan with. The rest is for corrections.
         private const double FuelShare = 0.95;
@@ -89,6 +92,9 @@ namespace BrachistochroneNavigator
         // moons and planets, so these cannot be KSP's target.
         private CelestialBody _picked;
 
+        // The body that the chooser shows.
+        private CelestialBody _shown;
+
         // Where to land on the picked body, and where the plan lands. Null to stay in orbit.
         private LandingSite _pickedSite;
         private LandingSite _site;
@@ -114,6 +120,10 @@ namespace BrachistochroneNavigator
         private CelestialBody _coastBody;
         private double _nextLook;
 
+        // The player opened the throttle on this trip. KSP closes it for time warp, so it is opened again for each
+        // burn. Cutting the throttle by key ends that.
+        private bool _armed;
+
         // Whether engines may rest: never, when the fuel is short, or always.
         private int _rest = RestIfShort;
 
@@ -128,6 +138,7 @@ namespace BrachistochroneNavigator
             public CoastTrip Trip;
             public SystemSnapshot System;
             public bool Continued;
+            public bool Failed;
             public double Accel;
             public string Reason;
             public double Needed;
@@ -199,6 +210,7 @@ namespace BrachistochroneNavigator
             if (!HasPlanFor(vessel)) return;
 
             double now = Planetarium.GetUniversalTime();
+            if (_armed && GameSettings.THROTTLE_CUTOFF.GetKeyDown()) _armed = false;
             if (_trip != null && FollowTrip(vessel, now)) return;
 
             bool landed = IsDescending(now) && vessel.LandedOrSplashed;
@@ -266,8 +278,9 @@ namespace BrachistochroneNavigator
             _task = Task.Run(
                 () =>
                 {
-                    CoastTrip found = CoastPlanner.Continue(ship, body, now, goal, accel) ?? rest;
-                    return new Result { Plan = found.Legs[0].Plan, Trip = found, System = system, Continued = true, Accel = accel };
+                    CoastTrip found = CoastPlanner.Continue(ship, body, now, goal, accel);
+                    CoastTrip next = found ?? rest;
+                    return new Result { Plan = next.Legs[0].Plan, Trip = next, System = system, Continued = true, Failed = found == null, Accel = accel };
                 },
                 _cancel.Token);
             return true;
@@ -370,6 +383,7 @@ namespace BrachistochroneNavigator
         public void Save(ConfigNode scenario)
         {
             ConfigNode node = scenario.AddNode(NodeName);
+            node.AddValue("visible", Visible);
             node.AddValue("autoThrust", _autoThrust);
             node.AddValue("acceleration", _gText);
             node.AddValue("altitude", _altitudeText);
@@ -379,6 +393,7 @@ namespace BrachistochroneNavigator
             node.AddValue("holdThrust", _holdThrust);
             node.AddValue("easeFlip", _easeFlip);
             node.AddValue("rest", _rest);
+            node.AddValue("armed", _armed);
             node.AddValue("guide", _guide);
             node.AddValue("stockAlarm", _stockAlarm);
             node.AddValue("kerbalAlarm", _kerbalAlarm);
@@ -400,6 +415,8 @@ namespace BrachistochroneNavigator
             ConfigNode node = scenario != null ? scenario.GetNode(NodeName) : null;
             if (node == null) return;
 
+            bool visible = false;
+            if (node.TryGetValue("visible", ref visible) && visible) Visible = true;
             node.TryGetValue("autoThrust", ref _autoThrust);
             node.TryGetValue("acceleration", ref _gText);
             node.TryGetValue("altitude", ref _altitudeText);
@@ -409,6 +426,7 @@ namespace BrachistochroneNavigator
             node.TryGetValue("holdThrust", ref _holdThrust);
             node.TryGetValue("easeFlip", ref _easeFlip);
             node.TryGetValue("rest", ref _rest);
+            node.TryGetValue("armed", ref _armed);
             node.TryGetValue("guide", ref _guide);
             node.TryGetValue("stockAlarm", ref _stockAlarm);
             node.TryGetValue("kerbalAlarm", ref _kerbalAlarm);
@@ -496,7 +514,19 @@ namespace BrachistochroneNavigator
         /// </summary>
         private void HoldThrust(FlightCtrlState state)
         {
-            if (!_holdThrust || state.mainThrottle <= 0f || !HasPlanFor(_throttled)) return;
+            if (!_holdThrust || !HasPlanFor(_throttled)) return;
+            if (_trip != null)
+            {
+                if (state.mainThrottle > 0f) _armed = true;
+                double time = Planetarium.GetUniversalTime();
+                if (_armed && state.mainThrottle <= 0f && time >= _plan.StartTime && time < _plan.ArrivalTime)
+                {
+                    state.mainThrottle = 1f;
+                    FlightInputHandler.state.mainThrottle = 1f;
+                }
+            }
+
+            if (state.mainThrottle <= 0f) return;
 
             if (_planFromBelow)
             {
@@ -595,7 +625,7 @@ namespace BrachistochroneNavigator
             DrawEngines();
             _altitudeText = Field("Orbit altitude (km)", _altitudeText);
             GUILayout.Label("Target: " + TargetName());
-            DrawBodiesAround();
+            DrawBodies();
             DrawSite();
             _showOptions = GUILayout.Toggle(_showOptions, "Show options");
             if (_showOptions) DrawOptions();
@@ -622,7 +652,7 @@ namespace BrachistochroneNavigator
                 GUILayout.Label(IsGuiding()
                     ? "Set SAS to Target to follow the burn."
                     : "The target marker is not showing the burn.");
-                GUILayout.Label(string.Format("Throttle: {0:P0}", PlannedThrottle(FlightGlobals.ActiveVessel, now)));
+                if (_trip == null || now >= _plan.StartTime) GUILayout.Label(string.Format("Throttle: {0:P0}", PlannedThrottle(FlightGlobals.ActiveVessel, now)));
 
                 if (IsDescending(now))
                 {
@@ -660,7 +690,12 @@ namespace BrachistochroneNavigator
             if (_trip != null)
             {
                 GUILayout.Label("Next burn: " + _trip.Legs[0].Name + (_trip.Legs.Count > 1 ? ", then " + _trip.Legs[1].Name.ToLower() : ", the last"));
-                if (now < _plan.StartTime) GUILayout.Label("Open the throttle and warp. The engines wait for the burn.");
+                if (now < _plan.StartTime)
+                {
+                    GUILayout.Label(_armed
+                        ? "Ready: the engines will start by themselves. Cut the throttle to stop that."
+                        : "Open the throttle once to let the engines start by themselves.");
+                }
             }
 
             // Not once burning: each correction is a new plan, which starts from there.
@@ -711,25 +746,29 @@ namespace BrachistochroneNavigator
             GUILayout.Label(string.Format("Site: {0:N0} m away", _site.DistanceFrom(vessel)));
         }
 
-        /// <summary>Buttons for the bodies that KSP does not accept as a target: the one orbited and its parents.</summary>
-        private void DrawBodiesAround()
+        /// <summary>
+        /// Picks any body without the map. KSP does not accept the one orbited or its parents as a target, so
+        /// this does not go through KSP's target.
+        /// </summary>
+        private void DrawBodies()
         {
             Vessel vessel = FlightGlobals.ActiveVessel;
             if (vessel == null) return;
 
+            List<CelestialBody> bodies = FlightGlobals.Bodies.Where(HasParent).ToList();
+            if (_shown == null) _shown = vessel.mainBody.orbitingBodies.FirstOrDefault() ?? vessel.mainBody;
+            int at = Math.Max(0, bodies.IndexOf(_shown));
             GUILayout.BeginHorizontal();
             GUILayout.Label("Or orbit:", GUILayout.Width(70f));
-            for (CelestialBody body = vessel.mainBody; HasParent(body); body = body.referenceBody)
-            {
-                if (GUILayout.Button(NameOf(body)) && !(IsGuiding() && _site == null && ReferenceEquals(Destination(), body)))
-                {
-                    _picked = body;
-                    _pickedSite = null;
-                    FlightGlobals.fetch.SetVesselTarget(null, true);
-                }
-            }
-
+            if (GUILayout.Button("<", GUILayout.Width(28f))) at = (at + bodies.Count - 1) % bodies.Count;
+            bool pick = GUILayout.Button(NameOf(bodies[at]));
+            if (GUILayout.Button(">", GUILayout.Width(28f))) at = (at + 1) % bodies.Count;
             GUILayout.EndHorizontal();
+            _shown = bodies[at];
+            if (!pick || (IsGuiding() && _site == null && ReferenceEquals(Destination(), _shown))) return;
+            _picked = _shown;
+            _pickedSite = null;
+            FlightGlobals.fetch.SetVesselTarget(null, true);
         }
 
         /// <summary>Tick box to land at the waypoint KSP is navigating to, or at the place already picked.</summary>
@@ -1199,11 +1238,17 @@ namespace BrachistochroneNavigator
                 _planFromBelow = _taskFromBelow;
                 if (!_correcting)
                 {
-                    if (!result.Continued) _tripStarted = false;
+                    if (!result.Continued)
+                    {
+                        _tripStarted = false;
+                        _armed = false;
+                    }
+
                     _trip = result.Trip;
                     _tripSystem = result.System;
                     _coastBody = FlightGlobals.ActiveVessel.mainBody;
                     _nextLook = _trip != null && _tripStarted ? _trip.NextLook(Planetarium.GetUniversalTime()) : double.PositiveInfinity;
+                    if (result.Failed) _nextLook = Planetarium.GetUniversalTime() + RetryTime;
                 }
 
                 if (result.Continued)
@@ -1221,6 +1266,7 @@ namespace BrachistochroneNavigator
 
                 _status = _correcting ? "On course."
                     : _needed > _available ? string.Format("Not enough fuel: needs {0:N0} m/s and has {1:N0}.", _needed, _available)
+                    : result.Failed ? "Could not work out the rest of the trip from here. Trying again soon. Do not warp far."
                     : _trip != null && _tripStarted ? "Coasting to the next burn."
                     : "Plan ready. Point at the target marker on the navball.";
                 if (!_correcting && _needed > _available && result.Launch != null && !ReferenceEquals(Destination(), FlightGlobals.ActiveVessel.mainBody))
