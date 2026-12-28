@@ -51,6 +51,7 @@ namespace BrachistochroneSolver
     {
         private const int Departures = 12;
         private const int Arrivals = 12;
+        private const int CoastChecks = 360;
 
         // The search uses the default number of steps. Only the chosen burn is solved with this many.
         private const int FinalSteps = 4000;
@@ -64,6 +65,7 @@ namespace BrachistochroneSolver
         /// <param name="earliestStart">Earliest burn start time (s).</param>
         /// <param name="maxWait">
         /// Longest coast before the burn (s), usually one revolution. 0 starts at <paramref name="earliestStart"/>.
+        /// Cut short where the coast would enter the air or the ground.
         /// </param>
         /// <param name="target">Body to orbit. It must have a parent.</param>
         /// <param name="orbitRadius">Radius of the final orbit, from the target's centre (m).</param>
@@ -133,6 +135,7 @@ namespace BrachistochroneSolver
         {
             var frame = new PlanningFrame(shipBody, targetBody, system);
             var shipInFrame = new ChainedTrajectory(frame.TrajectoryOf(shipBody), ship);
+            maxWait = SafeWait(ship, earliestStart, maxWait, shipBody.KeepOutRadius);
             int departures = maxWait > 0.0 ? Departures : 1;
             var plans = new TransferPlan[departures * targetOrbits.Length];
             var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, maxThreads), CancellationToken = cancel };
@@ -162,6 +165,20 @@ namespace BrachistochroneSolver
 
             TransferPlan final = solve(ranked[0], FinalSteps);
             return final != null && !final.IsRough ? final : best;
+        }
+
+        /// <summary>How much of the coast stays above the keep-out radius, checked at even intervals (s).</summary>
+        private static double SafeWait(ITrajectory ship, double start, double maxWait, double keepOutRadius)
+        {
+            for (int i = 1; i <= CoastChecks; i++)
+            {
+                if (ship.PositionAt(start + maxWait * i / CoastChecks).Length < keepOutRadius)
+                {
+                    return maxWait * (i - 1) / CoastChecks;
+                }
+            }
+
+            return maxWait;
         }
 
         /// <summary>Bodies that matter for a transfer, placed relative to the nearest common parent.</summary>

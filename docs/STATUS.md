@@ -25,7 +25,7 @@ Last updated: with the fast planner in the mod, on `master`.
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 61 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 71 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -65,9 +65,11 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 - **Gravity differs a little from KSP.** The planner lets the bodies on the way pull all the time. KSP switches between them at spheres of influence. Corrections should absorb this.
 - **Arrival orbits** are circular, in the plane and direction of the target's own orbit.
 - **Vessel targets** are met exactly, at zero relative speed. There is no stand-off distance.
-- Acceleration is what the user types. It is not checked against the engines.
-- Create nodes and Execute are placeholders, so the user still has to steer.
-- The mod has not been run in KSP. Launching KSP needs the user's go-ahead. To check there: solve time on KSP's older runtime, `pqsController.radiusMax` as the terrain height, and the shared orbit frame.
+- Acceleration is what the user types. The window shows the engines' vacuum figure and can copy it in, but the plan holds it constant while the real figure rises as fuel burns.
+- **Climb from the ground is a guide, not a simulation.** The plan starts 1 km above the air (or terrain), at the turning speed of the launch site. `Ascent.Direction` points straight up at liftoff and tips toward the plan, 45° at a quarter of the height. Drag, heating and low sea-level thrust are not modelled. Corrections every 5 s take over on the way up.
+- Create nodes and Execute are placeholders. The user steers by the orange navball marker, or by the pitch and heading in the window.
+- The plan assumes the ship can flip instantly.
+- The mod has not been run in KSP. Launching KSP needs the user's go-ahead. To check there: solve time on KSP's older runtime, `pqsController.radiusMax` as the terrain height, the shared orbit frame, and the navball marker's position and colour.
 
 ## Milestones
 
@@ -114,6 +116,7 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 | `24a3e70` | Stage-two three-leg test, failing |
 | `c26d009` | Stage two solved as one continuous burn |
 | `b18dd0d` | Arrival-phase search with keep-out spheres |
-| (this commit) | Fast planner, used by the mod |
+| `864c909` | Fast planner, used by the mod |
+| (this commit) | Pointer, planning from the ground, suborbital fix |
 
 The first three commits do not carry the model attribution line; the user has not asked for them to be amended.

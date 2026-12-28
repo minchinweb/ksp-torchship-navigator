@@ -11,6 +11,7 @@ namespace BrachistochroneNavigator
     public class BrachistochroneNavigatorAddon : MonoBehaviour
     {
         private readonly PlannerWindow _window = new PlannerWindow();
+        private readonly NavBallMarker _marker = new NavBallMarker();
         private ApplicationLauncherButton _button;
 
         private void Start()
@@ -25,6 +26,7 @@ namespace BrachistochroneNavigator
         private void OnDestroy()
         {
             _window.Cancel();
+            _marker.Destroy();
             GameEvents.onGUIApplicationLauncherReady.Remove(AddButton);
             if (_button != null && ApplicationLauncher.Instance != null)
             {
@@ -60,6 +62,13 @@ namespace BrachistochroneNavigator
         private void Update()
         {
             _window.Update();
+        }
+
+        private void LateUpdate()
+        {
+            Vector3d direction;
+            bool show = _window.TryGetDirection(out direction);
+            _marker.Show(show, direction);
         }
 
         private void OnGUI()

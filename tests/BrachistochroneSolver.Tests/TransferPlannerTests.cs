@@ -113,6 +113,53 @@ namespace BrachistochroneSolver.Tests
             Assert.True((end.Velocity - station.VelocityAt(plan.ArrivalTime)).Length < 0.1);
         }
 
+        [Theory]
+        [InlineData("Mun", 2.5e5, 1.5)]
+        [InlineData("Mun", 2.5e5, 150.0)]
+        [InlineData("Laythe", 1.1e6, 1.5)]
+        public void ToOrbit_FromAboveTheLaunchPad_EndsInTheRequestedOrbit(string to, double endRadius, double gees)
+        {
+            const double day = 21549.425;
+            SystemBody kerbin = _bodies["Kerbin"];
+            SystemBody target = _bodies[to];
+            ITrajectory pad = Ascent.TurningPoint(new Vec3(6.71e5, 0.0, 0.0), new Vec3(0.0, 0.0, 1.0), 2.0 * Math.PI / day, StartTime);
+
+            TransferPlan plan = TransferPlanner.ToOrbit(
+                pad, kerbin, StartTime, day, target, endRadius, new List<SystemBody>(_bodies.Values), gees * OneG, Threads);
+
+            Assert.NotNull(plan);
+            _output.WriteLine($"plan pad-{to} {gees} G: launch wait {plan.Burn.StartTime - StartTime:F0} s, burn {plan.Burn.TotalTime:F1} s, rough {plan.IsRough}");
+            Assert.False(plan.IsRough);
+            State end = Fly(plan, pad, kerbin, target, gees * OneG);
+            Assert.InRange(end.Position.Length, endRadius - 100.0, endRadius + 100.0);
+        }
+
+        [Fact]
+        public void ToOrbit_OnASuborbitalPath_StartsBeforeFallingBack()
+        {
+            // On the far side of Kerbin from the Mun, a quarter turn before a periapsis inside the air.
+            // Kerbin blocks an immediate start, and the clear side is only reached through the air.
+            SystemBody kerbin = _bodies["Kerbin"];
+            Vec3 mun = _bodies["Mun"].Orbit.PositionAt(StartTime);
+            Vec3 away = -mun / mun.Length;
+            var along = new Vec3(-away.Y, away.X, 0.0);
+            double apoapsis = 1.2e6;
+            double periapsis = 6.4e5;
+            double eccentricity = (apoapsis - periapsis) / (apoapsis + periapsis);
+            double radius = periapsis * (1.0 + eccentricity);
+            double speed = Math.Sqrt(kerbin.Mu / radius);
+            var ship = new KeplerOrbit(new State(radius * away, speed * along - eccentricity * speed * away), kerbin.Mu, StartTime);
+
+            TransferPlan plan = TransferPlanner.ToOrbit(
+                ship, kerbin, StartTime, ship.Period, _bodies["Mun"], 2.5e5, new List<SystemBody>(_bodies.Values), 1.5 * OneG, Threads);
+
+            _output.WriteLine(plan == null ? "plan suborbital: none" : $"plan suborbital: wait {plan.Burn.StartTime - StartTime:F0} s");
+            for (double t = StartTime; plan != null && t <= plan.Burn.StartTime; t += 1.0)
+            {
+                Assert.True(ship.PositionAt(t).Length >= kerbin.KeepOutRadius, $"waits {plan.Burn.StartTime - StartTime} s, through the air");
+            }
+        }
+
         [Fact]
         public void ToOrbit_StopsWhenCancelled()
         {

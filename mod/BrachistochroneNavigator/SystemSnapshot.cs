@@ -36,6 +36,11 @@ namespace BrachistochroneNavigator
         public static KeplerOrbit Copy(Orbit orbit, double time) =>
             new KeplerOrbit(StateOf(orbit, time), orbit.referenceBody.gravParameter, time);
 
+        /// <summary>World directions have y and z swapped compared with orbit coordinates.</summary>
+        public static Vec3 FromWorld(Vector3d world) => new Vec3(world.x, world.z, world.y);
+
+        public static Vector3d ToWorld(Vec3 direction) => new Vector3d(direction.X, direction.Z, direction.Y);
+
         private SystemBody Add(CelestialBody body, double time)
         {
             SystemBody known;
@@ -54,7 +59,7 @@ namespace BrachistochroneNavigator
         }
 
         /// <summary>Top of the atmosphere or of the highest terrain, whichever is higher.</summary>
-        private static double KeepOutRadius(CelestialBody body)
+        public static double KeepOutRadius(CelestialBody body)
         {
             double radius = body.Radius + (body.atmosphere ? body.atmosphereDepth : 0.0);
             return body.pqsController != null ? Math.Max(radius, body.pqsController.radiusMax) : radius;
