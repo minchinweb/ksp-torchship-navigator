@@ -9,7 +9,7 @@ Last updated: with spirals for weak engines, on `master`. New here? Start with [
 - Jool to Laythe's 600 km parking orbit converges as one continuous burn, about 8.6 to 8.8 hours, for the four orbit phases tested.
 - `ArrivalPhaseSearch` picks the fastest arrival point on the orbit whose path stays out of Jool, Laythe and their atmospheres. It takes about 4 s in a Release build on 12 threads.
 - `TransferPlanner` plans between any two orbits in a star system, from 0.05 to 150 G in the tests, in about 0.1 to 3 s on 6 threads. It uses `GuidedBurnSolver`, not the exact solver.
-- The KSP mod uses `TransferPlanner` in the background and can keep correcting during a burn. It builds, but has not been run in game.
+- The KSP mod uses `TransferPlanner` in the background and can keep correcting during a burn. It has flown in game; see [HANDOFF.md](HANDOFF.md) for what has been checked.
 
 ## What works (tests in `tests/BrachistochroneSolver.Tests`)
 
@@ -86,12 +86,12 @@ The first version failed badly. Each correction searched again, so the arrival p
 - **Vessel targets** are met exactly, at zero relative speed. There is no stand-off distance.
 - Acceleration is what the user types. The window shows the engines' vacuum figure and can copy it in. Holding the planned thrust makes up for the rise as fuel burns.
 - **Climb from the ground is a guide, not a simulation.** The plan starts 1 km above the air (or terrain), at the turning speed of the launch site. `Ascent.Direction` points straight up at liftoff and tips toward the plan, 45° at a quarter of the height. Drag, heating and low sea-level thrust are not modelled. Corrections every 5 s, by full search, take over on the way up. This part is not simulated.
-- Create nodes and Execute are placeholders. The user steers by the pitch and heading in the window, or lets SAS do it (next point).
+- There is no Execute button yet. The user steers by the pitch and heading in the window, or lets SAS do it (next point).
 - **The burn direction is KSP's target.** `BurnTarget` is a stand-in target 1,000 km away along the burn, so the pink target marker shows it and SAS in Target mode follows it. The window remembers the real target and puts it back on arrival or when the box is unticked. Meanwhile KSP shows no approach markers for the real target. `MapMarkers` draws the burn direction and the real target on the map instead.
 - `BurnTarget` must report the ship's own orbit. KSP drops a target without an orbit driver while the ship orbits the Sun.
 - **Flip alarms.** `FlipAlarms` sets one alarm per ship, a chosen time before the middle of the flip, in the stock alarm clock, Kerbal Alarm Clock, or both. Corrections move it. An alarm the user deletes stays deleted until the next press of Plan. Kerbal Alarm Clock is reached by reflection, written from its published source and never run against it.
 - **No maneuver node for the flip.** A node is a sudden change of speed followed by coasting. The engines never stop here, so a node would draw a wrong orbit and count the wrong Δv.
-- The mod has not been run in KSP. Launching KSP needs the user's go-ahead. To check there: solve time on KSP's older runtime, `pqsController.radiusMax` as the terrain height, the shared orbit frame, and that SAS follows `BurnTarget`, also around the Sun, that the map markers line up, both alarm clocks, holding the thrust, and a plan surviving a save and load.
+- Still to check in KSP: `pqsController.radiusMax` as the terrain height, and that SAS follows `BurnTarget` around the Sun. [HANDOFF.md](HANDOFF.md) lists what has been checked.
 
 ## Milestones
 
@@ -101,13 +101,13 @@ The first version failed badly. Each correction searched again, so the arrival p
 | Moving-target arrival | Done |
 | 3-D gravity-free solver | Done |
 | Frames, moon-to-moon, landing profile | Done |
-| KSP glue and raw UI | Built, not run in game |
-| Re-planning during burn | Done in simulation, not run in game |
+| KSP glue and raw UI | Done, flown in game |
+| Re-planning during burn | Done, flown in game |
 | N-body solver: stage one (Mun to Jool) | Done |
 | N-body solver: stage two (Jool to Laythe orbit) | Done |
 | Choose the arrival phase, avoiding collisions | Done |
 | Pass-through to landing or a moon | Not started |
-| Inter-system planner in the mod | Built, not run in game |
+| Inter-system planner in the mod | Built; flown only between moons and low Kerbin orbit |
 
 ## Decisions so far
 

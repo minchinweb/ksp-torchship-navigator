@@ -1,13 +1,13 @@
-# Handoff: picking this up without KSP
+# Handoff
 
-Written 2026-12-27, for a new session that has only this repository. Read this first, then [STATUS.md](STATUS.md) for detail. [DESIGN.md](DESIGN.md) is the original plan and is out of date in places.
+Written 2026-12-27, updated 2026-12-28 after the first flights in KSP. Read this first, then [STATUS.md](STATUS.md) for detail. [DESIGN.md](DESIGN.md) is the original plan and is out of date in places.
 
 ## Where things stand
 
 The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachistochrone") burns: thrust all the way, flip near the middle, arrive at matching speed.
 
 - **Solver** (`src/`, plain C#): works. All 100 tests passed in the last full run.
-- **Mod** (`mod/`): builds with no warnings. **It has never been loaded in KSP.** Treat everything in `mod/` as unproven.
+- **Mod** (`mod/`): builds with no warnings and flies in KSP. See "Tested in KSP" below for what has and has not been checked there.
 - **Autopilot**: partly. SAS in Target mode should follow the burn, and the mod holds the planned thrust. The user starts the burn.
 
 ## Getting the code
@@ -73,9 +73,26 @@ Later, or with KSP: autopilot, planned path on the map, landing (`Landing.cs` ex
 
 - **`pqsController.radiusMax`** is assumed to be the highest terrain. If it is far higher, low orbits are refused.
 
-## First test in KSP
+## Tested in KSP
 
-Use a clean copy, never the user's modded install. Ask before launching KSP. Look for exceptions in `KSP.log` after each step.
+2026-12-28, stock 1.12.5 plus Kerbal Alarm Clock, the stock "Kerbal 2" ship (10 G) with infinite fuel, burns at 4x physics warp.
+
+| Trip | Asked for | Reached |
+|---|---|---|
+| Low Kerbin orbit to the Mun, 1 G, 35 min | 100 km | 99.99 x 101.45 km |
+| Mun orbit to Minmus, 3 G, 41 min | 100 km | 99.97 x 101.69 km |
+
+- Works: planning (under 5 s), SAS following the burn and the flip, holding thrust, corrections, cutting the engine, map markers, both alarm clocks, and a plan surviving a restart of KSP.
+- Not tested: steps 6, 7 and 10 below, deleting an alarm by hand, vessel targets, weak engines, leaving Kerbin's system.
+- KSP refuses to save while the ship accelerates, so only saving before the burn can be tested.
+- After arrival "Target" says none. Probably KSP dropping a target that the ship now orbits; not confirmed.
+- Kerbin could not be picked as a target on the map from Mun orbit. Not looked into.
+
+Driving KSP by mouse: the first click after switching to its window is lost, and toolbar buttons need the button held about 0.2 s. The fuel cheat is off again after each restart.
+
+## Checklist for KSP
+
+Use the clean copy `KSP-dev-stock\`, never the user's modded install. The user has allowed launching it, and adding mods to it. Look for exceptions in `KSP.log` after each step.
 
 1. The toolbar button opens the window, on the pad and in orbit.
 2. In low Kerbin orbit, target the Mun and plan. Note the time taken: KSP's older runtime may be slower than the 0.1 to 3 s in the tests.
@@ -84,8 +101,8 @@ Use a clean copy, never the user's modded install. Ask before launching KSP. Loo
 5. Fly the burn with corrections and thrust holding on. The throttle follows the window, and closes on arrival. The arrival time stays steady and the ship ends in the requested orbit.
 6. On the pad: the pointer starts straight up. Wait 10 minutes without pressing Plan: the direction must stay fixed against the stars. It drifted until plans were put in fixed axes.
 7. In orbit around the Sun: "Burn direction" stays the target. KSP drops targets there unless they report an orbit driver, which `BurnTarget` works around.
-8. Tick each flip alarm. It appears in that clock, moves when a correction moves the flip, stops time warp when due, and stays gone if deleted. Kerbal Alarm Clock has to be added to the clean copy for this.
-9. Save before and during a burn, then load. The plan, the target and the marker come back.
+8. Tick each flip alarm. It appears in that clock, moves when a correction moves the flip, stops time warp when due, and stays gone if deleted. Kerbal Alarm Clock 3.14 is in the clean copy for this.
+9. Save before a burn, then load. The plan, the target and the marker come back.
 10. Unticking the box, arriving, and switching ships each give the right target back.
 
 ## Lessons already paid for
