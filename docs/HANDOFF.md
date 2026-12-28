@@ -93,6 +93,7 @@ Later, or with KSP: autopilot, planned path on the map, search for the best depa
 | Launch pad to low Kerbin orbit, 9 G, 4 min, no warp | 100 km | 99.22 x 100.07 km, by a long detour west |
 | Launch pad to low Kerbin orbit, stock Kerbal X, no cheats, staged by hand | 100 km | 99.87 x 100.00 km, with 3.1 km/s left |
 | From there to the Mun with a coast, 7.5 h, no cheats | 100 km | 99.14 x 99.84 km, with 2.0 km/s left |
+| From there to the Mun's surface, no cheats | waypoint | 3 m away, with 0.2 km/s left |
 
 - Works: planning (under 5 s), SAS following the burn and the flip, throttling down in the flip, holding thrust, corrections, cutting the engine, map markers, both alarm clocks, a plan surviving a restart of KSP, the "Or orbit" buttons, corrections with the target marker unticked, picking a landing site in Waypoint Manager 2.8.1, climbing and landing.
 - The trips to and from the ground had the heat cheat on, because the engine overheats when it burns for 15 minutes. The climb alone was also flown without it, on a flat path, and nothing was lost. Landing on Kerbin was not.
@@ -106,15 +107,17 @@ Later, or with KSP: autopilot, planned path on the map, search for the best depa
 
 The launch button in the pad dialog only took clicks near its upper left corner (1020, 188 in a 1456-wide screenshot). Driving KSP by mouse: the first click after switching to its window is lost, and toolbar buttons need the button held about 0.4 s, as does everything on the launch pad, where frames are slow. Closing Waypoint Manager with its X leaves its toolbar button pressed, so opening it again takes two presses. The fuel cheat is off again after each restart.
 
-## In progress (2026-12-28)
+## Newest work (2026-12-28)
 
 Burn, coast, burn (`CoastPlanner`, `Conic`) and the trip planner in the VAB (`EditorPlanner`, `TripEstimate`) are built, tested (191 tests pass) and committed.
 
 - **VAB window: checked in KSP.** For a stock Kerbal X, a Mun landing and return: needs 7,325 m/s with the engines resting, has 6,757.
 - **Trips with coasts: flown in KSP.** Kerbal X, low Kerbin orbit to the Mun on its own fuel, with staging in the middle of the first burn: 99.14 x 99.84 km for 100 asked. The first attempt failed: KSP closed the throttle in time warp, staging left the burn 50 m/s short, and the correction after it failed without a word. All fixed, with tests.
 - At the edge of the Mun's sphere of influence the plan once jumped to 2,740 m/s and then recovered. It now keeps the old plan in such a case. Not flown since.
-- **Still to fly:** a landing that arrives already falling, and coasts between planets.
-- Test save: `navtest`. Its quicksave is the Kerbal X in a 100 km orbit around the Mun with 2,027 m/s. Copy `quicksave.sfs` over `persistent.sfs` to start there.
+- **Landing while already falling: flown in KSP.** The same Kerbal X, from Mun orbit, with the thrust limited to 0.23 G by its fuel: 3 m from the waypoint, planned at 1,859 m/s and used 1,803, with 224 left. The last 5 km took about 35 s.
+- **Still to fly:** the same on Kerbin, and coasts between planets.
+- Small things seen: a burn that never rests starts as soon as the throttle opens, up to 30 s early, and time warp is only slowed before burns of trips with coasts.
+- Test save: `navtest`. Its quicksave is the Kerbal X landed on the Mun with 224 m/s. Copy `quicksave.sfs` over `persistent.sfs` to start there.
 - Driving KSP: mod toolbar buttons sometimes need a double-click, and buttons in the VAB a press of over a second.
 
 ## Checklist for KSP
