@@ -10,6 +10,8 @@ namespace BrachistochroneSolver
     /// <summary>A burn from the ship's orbit to a target orbit.</summary>
     public sealed class TransferPlan
     {
+        private const int DeltaVSteps = 32;
+
         /// <summary>Share of the thrust kept while flipping, so that a ship steering by its engine can still turn.</summary>
         public const double TurningShare = 0.05;
 
@@ -44,7 +46,9 @@ namespace BrachistochroneSolver
             Departure = departure;
             Capture = capture;
             _tracking = tracking;
-            DeltaV = BurnAccelAt(burn.StartTime + 0.5 * burn.TotalTime) * burn.TotalTime
+            double sum = 0.0;
+            for (int i = 0; i < DeltaVSteps; i++) sum += BurnAccelAt(burn.StartTime + burn.TotalTime * (i + 0.5) / DeltaVSteps);
+            DeltaV = sum / DeltaVSteps * burn.TotalTime
                 + (departure != null ? departure.Accel * departure.Duration : 0.0)
                 + (capture != null ? capture.Accel * capture.Duration : 0.0);
         }
@@ -248,6 +252,13 @@ namespace BrachistochroneSolver
         // Rounds of looking closer around the best arrival point: to 5°, then to less than 1°.
         private const int Refinements = 2;
         private const int CoastChecks = 360;
+
+        // Burns into orbit at the end of a launch: shortest one tried (s), how far ahead or behind to look for
+        // the place to join (rad), tries to each side, and rounds.
+        private const double InsertShortest = 15.0;
+        private const double InsertAhead = 0.4;
+        private const int InsertTries = 7;
+        private const int InsertRounds = 3;
         private const int TrackingSteps = 100;
 
         // Miss that a correction may leave, as a share of what the engines can still change.
@@ -334,6 +345,72 @@ namespace BrachistochroneSolver
             return better ? staged : direct;
         }
 
+        /// <summary>
+        /// Cheapest single burn into a circular orbit around the body the ship is at, with direction and thrust
+        /// free. For the end of a launch. Null when the ship is too weak, or would go too low.
+        /// </summary>
+        /// <param name="ship">Relative to the body's centre at <paramref name="start"/>.</param>
+        /// <param name="accel">Most acceleration to use (m/s²).</param>
+        public static TransferPlan Insert(State ship, double start, SystemBody body, double orbitRadius, double accel)
+        {
+            Vec3 normal = Vec3.Cross(body.Orbit.PositionAt(start), body.Orbit.VelocityAt(start));
+            normal = normal / normal.Length;
+            Vec3 axisX = ship.Position - Vec3.Dot(ship.Position, normal) * normal;
+            axisX = axisX / axisX.Length;
+            Vec3 axisY = Vec3.Cross(normal, axisX);
+            double speed = Math.Sqrt(body.Mu / orbitRadius);
+            double rate = speed / orbitRadius;
+            double along = Vec3.Dot(ship.Velocity, axisY);
+            var gravity = new[] { new GravitySource(AtOrigin.Instance, body.Mu) };
+            var keepOut = new[] { new KeepOut(AtOrigin.Instance, body.KeepOutRadius) };
+
+            // Try burn times, and places to join the orbit around where the mean speed leads. Then look closer.
+            Func<double, double, TransferPlan> solve = (time, ahead) =>
+            {
+                double angle = 0.5 * (along + speed) * time / orbitRadius + ahead;
+                var orbit = new CircularOrbit(Vec3.Zero, orbitRadius, rate, angle - rate * (start + time), axisX, axisY);
+                NBodyBurn burn = GuidedBurnSolver.SolveBraking(ship, start, orbit, gravity, time, fixedTime: true);
+                if (burn == null || !burn.Converged) return null;
+                double clearance = ArrivalPhaseSearch.Clearance(burn, keepOut);
+                if (clearance < 0.0) return null;
+                var plan = new TransferPlan(burn, 0.0, clearance, body, orbit);
+                return Math.Max(plan.AccelAt(start), plan.AccelAt(start + time)) <= accel ? plan : null;
+            };
+
+            TransferPlan best = null;
+            double bestTime = Math.Sqrt(InsertShortest * Math.PI / rate);
+            double timeSpan = Math.Sqrt(Math.PI / rate / InsertShortest);
+            double bestAhead = 0.0;
+            double aheadSpan = InsertAhead;
+            for (int round = 0; round < InsertRounds; round++)
+            {
+                var tries = new List<Tuple<double, double>>();
+                for (int i = -InsertTries; i <= InsertTries; i++)
+                {
+                    for (int j = -InsertTries; j <= InsertTries; j++)
+                    {
+                        tries.Add(Tuple.Create(bestTime * Math.Pow(timeSpan, (double)i / InsertTries), bestAhead + aheadSpan * j / InsertTries));
+                    }
+                }
+
+                TransferPlan[] plans = tries.AsParallel().AsOrdered().WithDegreeOfParallelism(Math.Max(1, Environment.ProcessorCount / 2))
+                    .Select(t => solve(t.Item1, t.Item2)).ToArray();
+                for (int i = 0; i < plans.Length; i++)
+                {
+                    if (plans[i] == null || (best != null && plans[i].DeltaV >= best.DeltaV)) continue;
+                    best = plans[i];
+                    bestTime = tries[i].Item1;
+                    bestAhead = tries[i].Item2;
+                }
+
+                if (best == null) return null;
+                timeSpan = Math.Pow(timeSpan, 1.5 / InsertTries);
+                aheadSpan *= 1.5 / InsertTries;
+            }
+
+            return best;
+        }
+
         /// <summary>Burn that meets an object on a fixed orbit, matching its position and velocity.</summary>
         /// <param name="targetBody">Body the target orbits.</param>
         /// <param name="targetOrbit">Target's orbit relative to <paramref name="targetBody"/>.</param>
@@ -391,6 +468,13 @@ namespace BrachistochroneSolver
             NBodyBurn burn = braking
                 ? GuidedBurnSolver.SolveBraking(start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance, previous: plan)
                 : GuidedBurnSolver.Solve(start, time, goal, frame.Gravity, accel, positionTolerance, velocityTolerance, previous: plan);
+
+            // A burn into orbit is not equally strong at both ends, so it keeps its arrival time instead.
+            if (braking && (burn == null || !burn.Converged))
+            {
+                burn = GuidedBurnSolver.SolveBraking(start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance, fixedTime: true);
+            }
+
             if (burn == null || !burn.Converged) return null;
 
             double clearance = ArrivalPhaseSearch.Clearance(burn, frame.KeepOuts);

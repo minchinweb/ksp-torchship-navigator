@@ -23,16 +23,25 @@ namespace BrachistochroneSolver.Tests
         // Hover: start height above the ground (m). Drift: starting level speed (m/s). Lean: starting angle from
         // upright (degrees). Drag: along the ship (m²/kg), in air with a 5.6 km scale height. Day: length (s).
         [Theory]
-        [InlineData("Mun", 2.0e5, 138984.0, 1.0, 6000.0, 0.0, 90.0, 0.0)]
-        [InlineData("Mun", 2.0e5, 138984.0, 10.0, 8000.0, 5.0, 180.0, 0.0)]
-        [InlineData("Mun", 2.0e5, 138984.0, 0.4, 8000.0, 10.0, 90.0, 0.0)]
-        [InlineData("Minmus", 6.0e4, 40400.0, 1.0, 6000.0, 5.0, 90.0, 0.0)]
-        [InlineData("Kerbin", 6.0e5, 21549.4, 2.0, 71000.0, 5.0, 90.0, 0.0)]
-        [InlineData("Kerbin", 6.0e5, 21549.4, 2.0, 71000.0, 5.0, 90.0, 6.0e-5)]
-        [InlineData("Kerbin", 6.0e5, 21549.4, 10.0, 71000.0, 5.0, 180.0, 6.0e-5)]
-        [InlineData("Kerbin", 6.0e5, 21549.4, 10.0, 71000.0, 20.0, 90.0, 6.0e-5)]
-        [InlineData("Kerbin", 6.0e5, 21549.4, 4.0, 71000.0, 20.0, 90.0, 6.0e-5)]
-        public void Descent_TouchesDownSoftlyAtTheSite(string name, double radius, double day, double gees, double hover, double drift, double lean, double drag)
+        [InlineData("Mun", 2.0e5, 138984.0, 1.0, 6000.0, 0.0, 90.0, 0.0, false)]
+        [InlineData("Mun", 2.0e5, 138984.0, 1.0, 6000.0, 0.0, 30.0, 0.0, true)]
+        [InlineData("Mun", 2.0e5, 138984.0, 10.0, 8000.0, 5.0, 180.0, 0.0, false)]
+        [InlineData("Mun", 2.0e5, 138984.0, 10.0, 8000.0, 5.0, 60.0, 0.0, true)]
+        [InlineData("Mun", 2.0e5, 138984.0, 0.4, 8000.0, 10.0, 90.0, 0.0, false)]
+        [InlineData("Mun", 2.0e5, 138984.0, 0.4, 8000.0, 10.0, 30.0, 0.0, true)]
+        [InlineData("Minmus", 6.0e4, 40400.0, 1.0, 6000.0, 5.0, 90.0, 0.0, false)]
+        [InlineData("Minmus", 6.0e4, 40400.0, 1.0, 6000.0, 5.0, 30.0, 0.0, true)]
+        [InlineData("Kerbin", 6.0e5, 21549.4, 2.0, 71000.0, 5.0, 90.0, 0.0, false)]
+        [InlineData("Kerbin", 6.0e5, 21549.4, 2.0, 71000.0, 5.0, 30.0, 0.0, true)]
+        [InlineData("Kerbin", 6.0e5, 21549.4, 2.0, 71000.0, 5.0, 90.0, 6.0e-5, false)]
+        [InlineData("Kerbin", 6.0e5, 21549.4, 2.0, 71000.0, 5.0, 30.0, 6.0e-5, true)]
+        [InlineData("Kerbin", 6.0e5, 21549.4, 10.0, 71000.0, 5.0, 180.0, 6.0e-5, false)]
+        [InlineData("Kerbin", 6.0e5, 21549.4, 10.0, 71000.0, 5.0, 60.0, 6.0e-5, true)]
+        [InlineData("Kerbin", 6.0e5, 21549.4, 10.0, 71000.0, 20.0, 90.0, 6.0e-5, false)]
+        [InlineData("Kerbin", 6.0e5, 21549.4, 10.0, 71000.0, 20.0, 30.0, 6.0e-5, true)]
+        [InlineData("Kerbin", 6.0e5, 21549.4, 4.0, 71000.0, 20.0, 90.0, 6.0e-5, false)]
+        [InlineData("Kerbin", 6.0e5, 21549.4, 4.0, 71000.0, 20.0, 30.0, 6.0e-5, true)]
+        public void Descent_TouchesDownSoftlyAtTheSite(string name, double radius, double day, double gees, double hover, double drift, double lean, double drag, bool falling)
         {
             double mu = StockSystem.Create()[name].Mu;
             double full = gees * OneG;
@@ -45,6 +54,7 @@ namespace BrachistochroneSolver.Tests
             Vec3 site = radius * Vec3.UnitX;
             Vec3 position = (radius + hover) * Vec3.UnitX;
             Vec3 velocity = drift * new Vec3(0.0, 0.6, 0.8);
+            if (falling) velocity = velocity - Descent.EntrySpeed(hover, mu / (radius * radius), full, drag > 0.0) * Vec3.UnitX;
             Vec3 attitude = Math.Cos(lean * Math.PI / 180.0) * Vec3.UnitX + Math.Sin(lean * Math.PI / 180.0) * new Vec3(0.0, 1.0, 0.0);
             double time = 0.0;
             double spent = 0.0;
@@ -86,6 +96,15 @@ namespace BrachistochroneSolver.Tests
             double level = (velocity + down * end).Length;
             double miss = (position - site).Length;
             _output.WriteLine($"descent {name} {gees} G: {time:F0} s, down {down:F2} m/s, level {level:F2} m/s, miss {miss:F1} m, fastest {fastest:F0} m/s, up to {pressure / 1000.0:F0} kPa, spent {spent:F0} m/s");
+            if (falling)
+            {
+                double estimate = Descent.Cost(
+                    hover, Descent.EntrySpeed(hover, mu / (radius * radius), full, drag > 0.0), mu, radius, full,
+                    r => drag > 0.0 ? 1.225 * Math.Exp((radius - r) / 5600.0) : 0.0);
+                _output.WriteLine($"  estimated {estimate:F0} m/s");
+                Assert.InRange(estimate, 0.95 * spent, 1.6 * spent);
+            }
+
             Assert.InRange(down, 0.5, 2.5);
             Assert.InRange(pressure, 0.0, 25000.0);
             Assert.InRange(level, 0.0, 0.5);

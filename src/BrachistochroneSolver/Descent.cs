@@ -42,6 +42,75 @@ namespace BrachistochroneSolver
         // Level share of the thrust, at most: a lean of 22°.
         private const double MostLean = 0.4;
 
+        // Share of the fastest safe fall to start the descent with, and the most in air (m/s).
+        private const double EntryShare = 0.6;
+        private const double MostEntryInAir = 900.0;
+
+        // For estimating the fuel: distance from the site after the main burn (m), and margin.
+        private const double UsualMiss = 15.0;
+        private const double CostMargin = 1.15;
+
+        // In air a ship also works against its own side force, which the estimate leaves out.
+        private const double CostMarginInAir = 1.5;
+
+        /// <summary>
+        /// Speed to fall at when the main burn ends (m/s). Starting at rest would take minutes longer.
+        /// </summary>
+        /// <param name="height">Height above the site (m).</param>
+        /// <param name="gravity">Gravity at the ground (m/s²).</param>
+        public static double EntrySpeed(double height, double gravity, double fullAccel, bool air)
+        {
+            double brake = BrakeShare * fullAccel - gravity;
+            double safe = brake > 0.0 ? EntryShare * Math.Sqrt(2.0 * brake * Math.Max(0.0, height)) : 0.0;
+            return air ? Math.Min(MostEntryInAir, safe) : safe;
+        }
+
+        /// <summary>Speed change that a descent takes, with something to spare (m/s).</summary>
+        /// <param name="mu">Gravitational parameter of the body (m³/s²).</param>
+        /// <param name="ground">Distance of the site from the body's centre (m).</param>
+        /// <param name="densityAt">Air density at a distance from the centre (kg/m³).</param>
+        public static double Cost(double height, double speed, double mu, double ground, double fullAccel, Func<double, double> densityAt)
+        {
+            const double step = 0.05;
+            double cost = 0.0;
+            double miss = UsualMiss;
+            for (double time = 0.0; height > 0.0 && time < 2000.0; time += step)
+            {
+                double distance = ground + height;
+                double gravity = mu / (distance * distance);
+                Vec3 thrust = Thrust(Vec3.UnitX, -speed * Vec3.UnitX, height, miss * new Vec3(0.0, 1.0, 0.0), gravity, fullAccel, densityAt(distance));
+                cost += step * thrust.Length;
+                speed += step * (gravity - thrust.X);
+                height -= step * speed;
+                if (thrust.X > 0.0) miss -= step * miss / ReturnTime;
+            }
+
+            return (densityAt(ground) > 0.0 ? CostMarginInAir : CostMargin) * cost;
+        }
+
+        /// <summary>A place above a site, reached while falling toward it.</summary>
+        public static ITrajectory FallingPast(ITrajectory place, double speed) => new FallingPlace(place, speed);
+
+        private sealed class FallingPlace : ITrajectory
+        {
+            private readonly ITrajectory _place;
+            private readonly double _speed;
+
+            public FallingPlace(ITrajectory place, double speed)
+            {
+                _place = place;
+                _speed = speed;
+            }
+
+            public Vec3 PositionAt(double time) => _place.PositionAt(time);
+
+            public Vec3 VelocityAt(double time)
+            {
+                Vec3 position = _place.PositionAt(time);
+                return _place.VelocityAt(time) - (_speed / position.Length) * position;
+            }
+        }
+
         /// <summary>Thrust acceleration wanted now, as a vector (m/s²). Zero while falling freely.</summary>
         /// <param name="up">Away from the body's centre, length 1.</param>
         /// <param name="velocity">Velocity relative to the ground (m/s).</param>

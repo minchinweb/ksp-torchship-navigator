@@ -66,6 +66,27 @@ namespace BrachistochroneNavigator
             return added;
         }
 
+        /// <summary>
+        /// Air density by distance from the body's centre (kg/m³). A table, because KSP's own curves must not be
+        /// used on other threads.
+        /// </summary>
+        public static Func<double, double> DensityOf(CelestialBody body)
+        {
+            if (!body.atmosphere) return distance => 0.0;
+
+            const int Steps = 280;
+            var table = new double[Steps + 1];
+            double step = body.atmosphereDepth / Steps;
+            for (int i = 0; i < Steps; i++) table[i] = body.GetDensity(body.GetPressure(i * step), body.GetTemperature(i * step));
+            double radius = body.Radius;
+            return distance =>
+            {
+                double place = Math.Max(0.0, (distance - radius) / step);
+                int below = (int)place;
+                return below >= Steps ? 0.0 : table[below] + (place - below) * (table[below + 1] - table[below]);
+            };
+        }
+
         /// <summary>Top of the atmosphere or of the highest terrain, whichever is higher.</summary>
         public static double KeepOutRadius(CelestialBody body)
         {

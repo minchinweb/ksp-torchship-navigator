@@ -20,7 +20,7 @@ namespace BrachistochroneSolver.Tests
 
         [Theory]
         [InlineData(0.0, 90.0)]
-        [InlineData(0.25, 45.0)]
+        [InlineData(0.25, 55.896)]
         [InlineData(1.0, -10.0)]
         public void Direction_TipsFromUpToThePlan(double climbed, double expectedPitch)
         {
@@ -30,7 +30,7 @@ namespace BrachistochroneSolver.Tests
             Vec3 direction = Ascent.Direction(Up, planned, climbed);
 
             Assert.Equal(1.0, direction.Length, 9);
-            Assert.Equal(expectedPitch, PitchDegrees(direction), 6);
+            Assert.Equal(expectedPitch, PitchDegrees(direction), 2);
             Assert.Equal(0.0, direction.Y, 9);
             Assert.True(direction.X > -1e-9);
         }

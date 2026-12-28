@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BrachistochroneSolver;
@@ -23,11 +25,14 @@ namespace BrachistochroneNavigator
         // Game time between pressing Plan and the earliest burn start, to leave time to solve and turn (s).
         private const double StartDelay = 30.0;
 
+        // The same when the fuel limits the thrust, because then it takes several tries (s).
+        private const double LongStartDelay = 60.0;
+
+        // Share of the fuel to plan with. The rest is for corrections.
+        private const double FuelShare = 0.95;
+
         // Height above the air where a burn planned from the ground takes over (m).
         private const double HandoverMargin = 1000.0;
-
-        // Guess at the average climb speed until then (m/s). Corrections on the way up replace it.
-        private const double ClimbSpeed = 300.0;
 
         // A throttle opened this long before the planned start already gets the planned thrust (s).
         private const double EarlyStart = 30.0;
@@ -42,6 +47,7 @@ namespace BrachistochroneNavigator
         private bool _typing;
         private bool _stopTyping;
         private bool _keysLocked;
+        private bool _autoThrust = true;
         private string _gText = "1.0";
         private string _altitudeText = "100";
         private string _status = "Pick a target, then press Plan.";
@@ -85,8 +91,28 @@ namespace BrachistochroneNavigator
         // The running task corrects _plan, instead of searching for a new one.
         private bool _correcting;
 
-        private Task<TransferPlan> _task;
+        // How to climb, while _planFromBelow. Null after loading a save, until the next plan.
+        private Launch _launch;
+
+        // What the plan was made with: acceleration (m/s²), what decided it, and fuel needed and there (m/s).
+        private double _planAccel;
+        private string _thrustReason;
+        private double _needed;
+        private double _available = double.PositiveInfinity;
+
+        private Task<Result> _task;
         private CancellationTokenSource _cancel;
+
+        /// <summary>What the background work gives back.</summary>
+        private sealed class Result
+        {
+            public TransferPlan Plan;
+            public Launch Launch;
+            public double Accel;
+            public string Reason;
+            public double Needed;
+            public double Available = double.PositiveInfinity;
+        }
 
         public bool Visible { get; set; }
 
@@ -194,7 +220,7 @@ namespace BrachistochroneNavigator
             if (IsDescending(Planetarium.GetUniversalTime()))
             {
                 double above;
-                Vector3d thrust = _site.DescentThrust(vessel, FullAcceleration(vessel, true), out above);
+                Vector3d thrust = _site.DescentThrust(vessel, Rocket.FullAcceleration(vessel, true), out above);
                 direction = thrust.magnitude > 0.0 ? thrust.normalized : (vessel.CoMD - vessel.mainBody.position).normalized;
                 return true;
             }
@@ -204,7 +230,17 @@ namespace BrachistochroneNavigator
             Vector3d up = vessel.GetWorldPos3D() - body.position;
             double top = SystemSnapshot.KeepOutRadius(body) - body.Radius;
             double height = up.magnitude - body.Radius;
-            if (_planFromBelow || height < top)
+            if (_planFromBelow)
+            {
+                Vec3 lean = _launch != null ? _launch.Lean : planned;
+                double floor = body.Radius + Math.Max(0.0, vessel.PQSAltitude());
+                direction = SystemSnapshot.ToWorld(Ascent.Nose(
+                    ShipState(vessel), SystemSnapshot.FromWorld(vessel.srf_velocity), lean, Math.Min(floor, body.Radius + top - 1.0), body.Radius + top,
+                    vessel.atmDensity, vessel.graviticAcceleration.magnitude, Rocket.FullAcceleration(vessel, true)));
+                return true;
+            }
+
+            if (height < top)
             {
                 // From the ground up, not from the sea: on high ground the ship must also start straight up.
                 double ground = Math.Min(top - 1.0, Math.Max(0.0, vessel.PQSAltitude()));
@@ -268,6 +304,7 @@ namespace BrachistochroneNavigator
         public void Save(ConfigNode scenario)
         {
             ConfigNode node = scenario.AddNode(NodeName);
+            node.AddValue("autoThrust", _autoThrust);
             node.AddValue("acceleration", _gText);
             node.AddValue("altitude", _altitudeText);
             node.AddValue("turnTime", _turnText);
@@ -295,6 +332,7 @@ namespace BrachistochroneNavigator
             ConfigNode node = scenario != null ? scenario.GetNode(NodeName) : null;
             if (node == null) return;
 
+            node.TryGetValue("autoThrust", ref _autoThrust);
             node.TryGetValue("acceleration", ref _gText);
             node.TryGetValue("altitude", ref _altitudeText);
             node.TryGetValue("turnTime", ref _turnText);
@@ -319,6 +357,7 @@ namespace BrachistochroneNavigator
                 }
 
                 _plan = plan;
+                _planAccel = plan.AccelAt(plan.Burn.StartTime);
                 _planVessel = new Guid(node.GetValue("vessel"));
                 node.TryGetValue("fromBelow", ref _planFromBelow);
                 _destination = destination;
@@ -412,9 +451,20 @@ namespace BrachistochroneNavigator
             state.mainThrottle = Mathf.Max(0.01f, (float)PlannedThrottle(_throttled, now));
         }
 
-        private static double ClimbThrottle(Vessel vessel)
+        /// <summary>Position and velocity relative to the body orbited, in fixed axes, also on the ground.</summary>
+        private static State ShipState(Vessel vessel)
         {
-            double full = FullAcceleration(vessel, true);
+            CelestialBody body = vessel.mainBody;
+            Vector3d position = vessel.GetWorldPos3D();
+            if (!vessel.LandedOrSplashed) return SystemSnapshot.StateOf(vessel.orbit, Planetarium.GetUniversalTime());
+            Vec3 place = SystemSnapshot.FromWorld(position - body.position);
+            return new State(place, Vec3.Cross(LandingSite.SpinRate(body, position) * SystemSnapshot.FromWorld(body.transform.up), place));
+        }
+
+        private double ClimbThrottle(Vessel vessel)
+        {
+            if (_launch != null && Ascent.Apoapsis(ShipState(vessel), vessel.mainBody.gravParameter) >= _launch.CoastAt) return 0.0;
+            double full = Rocket.FullAcceleration(vessel, true);
             double wanted = Ascent.Accel(vessel.srfSpeed, vessel.atmDensity, vessel.graviticAcceleration.magnitude, full);
             return full > 0.0 ? wanted / full : 1.0;
         }
@@ -423,7 +473,7 @@ namespace BrachistochroneNavigator
         private double DescentThrottle(Vessel vessel)
         {
             double height;
-            double full = FullAcceleration(vessel, true);
+            double full = Rocket.FullAcceleration(vessel, true);
             Vector3d thrust = _site.DescentThrust(vessel, full, out height);
             bool aligned = Vector3d.Angle(thrust, vessel.ReferenceTransform.up) < Descent.MostError * 180.0 / Math.PI;
             return full > 0.0 && aligned ? Math.Min(1.0, thrust.magnitude / full) : 0.0;
@@ -433,7 +483,7 @@ namespace BrachistochroneNavigator
         {
             if (IsDescending(time)) return DescentThrottle(vessel);
             if (_planFromBelow && _holdThrust) return ClimbThrottle(vessel);
-            double full = FullAcceleration(vessel, false);
+            double full = Rocket.FullAcceleration(vessel, false);
             double wanted = _holdThrust && _easeFlip
                 ? _plan.AccelAt(time, SystemSnapshot.FromWorld(vessel.ReferenceTransform.up), TurnTime())
                 : _plan.AccelAt(time);
@@ -463,7 +513,6 @@ namespace BrachistochroneNavigator
 
             GUILayout.BeginVertical();
 
-            _gText = Field("Full thrust in space (G)", _gText);
             DrawEngines();
             _altitudeText = Field("Orbit altitude (km)", _altitudeText);
             GUILayout.Label("Target: " + TargetName());
@@ -530,7 +579,12 @@ namespace BrachistochroneNavigator
             // Not once burning: each correction is a new plan, which starts from there.
             if (now < _plan.StartTime)
             {
-                GUILayout.Label((_planFromBelow ? "Climb for: " : "Burn starts in: ") + FormatDuration(_plan.StartTime - now));
+                if (_planFromBelow && _launch != null && FlightGlobals.ActiveVessel.LandedOrSplashed)
+                {
+                    GUILayout.Label(_launch.LiftOff > now + 1.0 ? "Lift off in: " + FormatDuration(_launch.LiftOff - now) : "Lift off now.");
+                }
+
+                GUILayout.Label("Burn starts in: " + FormatDuration(_plan.StartTime - now));
                 GUILayout.Label("Burn time: " + FormatDuration(_plan.ArrivalTime - _plan.StartTime));
             }
 
@@ -550,7 +604,9 @@ namespace BrachistochroneNavigator
             }
 
             GUILayout.Label("Arrival in: " + FormatDuration(_plan.ArrivalTime - now));
-            GUILayout.Label(string.Format("Δv: {0:F1} m/s", _plan.DeltaV));
+            GUILayout.Label(string.Format("Δv: {0:N0} m/s", _plan.DeltaV));
+            if (_thrustReason != null) GUILayout.Label(string.Format("Planned with {0:F2} G: {1}", _planAccel / StandardGravity, _thrustReason));
+            if (!double.IsInfinity(_available)) GUILayout.Label(string.Format("Fuel for {0:N0} m/s, needs {1:N0}", _available, _needed));
             GUILayout.Label(string.Format("Closest pass: {0:F0} km above the danger zone", _plan.Clearance / 1000.0));
             if (_plan.IsRough)
             {
@@ -562,7 +618,7 @@ namespace BrachistochroneNavigator
         {
             Vessel vessel = FlightGlobals.ActiveVessel;
             double height;
-            _site.DescentThrust(vessel, FullAcceleration(vessel, true), out height);
+            _site.DescentThrust(vessel, Rocket.FullAcceleration(vessel, true), out height);
             GUILayout.Label(string.Format("Height: {0:N0} m", height));
             GUILayout.Label(string.Format("Falling at: {0:F1} m/s", -vessel.verticalSpeed));
             GUILayout.Label(string.Format("Site: {0:N0} m away", _site.DistanceFrom(vessel)));
@@ -664,11 +720,10 @@ namespace BrachistochroneNavigator
         private void DrawEngines()
         {
             Vessel vessel = FlightGlobals.ActiveVessel;
-            double gees = vessel != null ? FullAcceleration(vessel, false) / StandardGravity : 0.0;
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(string.Format("Engines in vacuum: {0:F2} G", gees), GUILayout.Width(220f));
-            if (GUILayout.Button("Use") && gees > 0.0) _gText = gees.ToString("F2");
-            GUILayout.EndHorizontal();
+            double gees = vessel != null ? Rocket.FullAcceleration(vessel, false) / StandardGravity : 0.0;
+            GUILayout.Label(string.Format("Engines in vacuum: {0:F2} G", gees));
+            _autoThrust = GUILayout.Toggle(_autoThrust, "Use all the thrust the fuel allows");
+            if (!_autoThrust) _gText = Field("Thrust to plan with (G)", _gText);
         }
 
         private void DrawPointer()
@@ -684,31 +739,6 @@ namespace BrachistochroneNavigator
             double heading = (Math.Atan2(Vector3d.Dot(direction, east), Vector3d.Dot(direction, north)) * 180.0 / Math.PI + 360.0) % 360.0;
             double off = Vector3d.Angle(direction, vessel.ReferenceTransform.up);
             GUILayout.Label(string.Format("Point at: pitch {0:F0}°, heading {1:F0}° ({2:F0}° off)", pitch, heading, off));
-        }
-
-        /// <summary>
-        /// Full-throttle acceleration from the running engines, or from the next stage when none is running,
-        /// as on the pad (m/s²).
-        /// </summary>
-        /// <param name="here">In the air around the ship, instead of in vacuum.</param>
-        private static double FullAcceleration(Vessel vessel, bool here)
-        {
-            double running = 0.0;
-            double next = 0.0;
-            foreach (Part part in vessel.parts)
-            {
-                foreach (ModuleEngines engine in part.FindModulesImplementing<ModuleEngines>())
-                {
-                    double thrust = engine.maxThrust * engine.thrustPercentage / 100.0;
-                    if (here) thrust *= engine.atmosphereCurve.Evaluate((float)vessel.staticPressurekPa / 101.325f) / engine.atmosphereCurve.Evaluate(0f);
-                    if (engine.EngineIgnited && !engine.flameout) running += thrust;
-                    else if (part.inverseStage == vessel.currentStage - 1) next += thrust;
-                }
-            }
-
-            // Thrust is in kN and mass in tonnes, which gives m/s².
-            double mass = vessel.GetTotalMass();
-            return mass > 0.0 ? (running > 0.0 ? running : next) / mass : 0.0;
         }
 
         private static string Field(string label, string value)
@@ -795,9 +825,6 @@ namespace BrachistochroneNavigator
             Vessel vessel = FlightGlobals.ActiveVessel;
             if (vessel == null || target == null) return "Need an active vessel and a target.";
 
-            double gees;
-            if (!double.TryParse(_gText, out gees) || !(gees > 0.0) || double.IsInfinity(gees)) return "Acceleration must be a positive number of G.";
-
             double now = Planetarium.GetUniversalTime();
             var system = new SystemSnapshot(now);
             SystemBody shipBody = system[vessel.orbit.referenceBody];
@@ -805,32 +832,119 @@ namespace BrachistochroneNavigator
             Vector3d fromCentre = vessel.GetWorldPos3D() - home.position;
             bool below = vessel.LandedOrSplashed || fromCentre.magnitude < shipBody.KeepOutRadius;
 
-            double start;
-            double wait = 0.0;
-            ITrajectory ship;
+            List<Stage> stages = Rocket.Stages(vessel);
+            double strongest = stages.Count > 0 ? stages[0].Accel : 0.0;
+            double typed = 0.0;
+            if (!_autoThrust && (!double.TryParse(_gText, out typed) || !(typed > 0.0) || double.IsInfinity(typed)))
+            {
+                return "Thrust must be a positive number of G.";
+            }
+
+            if (_autoThrust && !(strongest > 0.0)) return "No engine is running or next to be staged.";
+
+            // Staging on the way: count on the weakest stage that the trip will reach.
+            var body = target as CelestialBody;
+            CelestialBody around = body ?? target.GetVessel().orbit.referenceBody;
+            Vector3d place = body != null ? body.position : target.GetVessel().GetWorldPos3D();
+            double distance = around == home ? home.Radius : (place - vessel.GetWorldPos3D()).magnitude;
+            double weakest = Staging.WeakestAccel(stages, distance);
+            double most = TransferPlanner.ThrustShare * (_autoThrust ? weakest : typed * StandardGravity);
+            string reason = !_autoThrust ? "as typed" : weakest < strongest ? "the weakest stage" : "all the engines give";
+            double fuel = double.IsInfinity(stages.Sum(s => s.DeltaV)) || stages.Count == 0 ? double.PositiveInfinity : stages.Sum(s => s.DeltaV);
+            double landing = 0.0;
+            int threads = Math.Max(1, Environment.ProcessorCount / 2);
+            var cancel = new CancellationTokenSource();
+
+            // Plans a burn from a path, with a given acceleration.
+            Func<ITrajectory, double, double, double, TransferPlan> burn;
+            bool insert = false;
+            double radius = 0.0;
+            if (site != null)
+            {
+                if (!body.hasSolidSurface) return "There is no ground to land on.";
+                double ground = body.GeeASL * StandardGravity;
+                double full = weakest > 0.0 ? weakest : typed * StandardGravity;
+                if (full < LandingThrust * ground) return "The engines are too weak to land there.";
+
+                SystemBody targetBody = system[body];
+                double above = targetBody.KeepOutRadius + HandoverMargin;
+                site.FallSpeed = Descent.EntrySpeed(above - site.GroundRadius, ground, full, body.atmosphere);
+                landing = Descent.Cost(
+                    above - site.GroundRadius, site.FallSpeed, body.gravParameter, site.GroundRadius, full, SystemSnapshot.DensityOf(body));
+                ITrajectory hover = site.HoverPoint(above, now);
+                burn = (from, at, longest, accel) => TransferPlanner.ToRendezvous(
+                    from, shipBody, at, longest, targetBody, hover, system.Bodies, accel, threads, cancel.Token);
+            }
+            else if (body != null)
+            {
+                SystemBody targetBody = system[body];
+                if (targetBody.Parent == null) return "Pick a planet, a moon or a vessel.";
+
+                double altitude;
+                if (!double.TryParse(_altitudeText, out altitude)) return "Orbit altitude must be a number of km.";
+                radius = body.Radius + 1000.0 * altitude;
+                if (!(radius > targetBody.KeepOutRadius + HandoverMargin))
+                {
+                    return string.Format("Orbit altitude must be above {0:F0} km.", (targetBody.KeepOutRadius + HandoverMargin - body.Radius) / 1000.0);
+                }
+
+                if (!(radius < body.sphereOfInfluence))
+                {
+                    return string.Format("Orbit altitude must be below {0:F0} km.", (body.sphereOfInfluence - body.Radius) / 1000.0);
+                }
+
+                // Into orbit from the ground is a usual launch, up to and including its last burn.
+                insert = body == home && (below || (_planFromBelow && HasPlanFor(vessel)));
+                double end = radius;
+                burn = (from, at, longest, accel) => TransferPlanner.ToOrbit(
+                    from, shipBody, at, longest, targetBody, end, system.Bodies, accel, threads, cancel.Token);
+            }
+            else
+            {
+                Vessel targetVessel = target.GetVessel();
+                if (targetVessel == null || targetVessel.LandedOrSplashed) return "The target must be in orbit.";
+                if (!(targetVessel.orbit.eccentricity < 1.0)) return "The target is on an escape path.";
+
+                SystemBody targetBody = system[targetVessel.orbit.referenceBody];
+                KeplerOrbit targetOrbit = SystemSnapshot.Copy(targetVessel.orbit, now);
+                burn = (from, at, longest, accel) => TransferPlanner.ToRendezvous(
+                    from, shipBody, at, longest, targetBody, targetOrbit, system.Bodies, accel, threads, cancel.Token);
+            }
+
+            double budget = _autoThrust ? FuelShare * fuel - landing : double.PositiveInfinity;
+            State state = ShipState(vessel);
+            Func<double, Result> plan;
             if (below)
             {
-                // Plan from the point above, once the ship has climbed out of the air. On the ground, that
-                // point turns with the body, and up to one day of waiting finds the best launch time.
-                double height = fromCentre.magnitude;
-                double handover = shipBody.KeepOutRadius + HandoverMargin;
-                double climbSpeed = vessel.LandedOrSplashed ? ClimbSpeed : Math.Max(ClimbSpeed, vessel.verticalSpeed);
-                start = now + (handover - height) / climbSpeed;
-                if (vessel.LandedOrSplashed)
+                // Climb first. On the ground, up to one day of waiting finds the best launch time.
+                Vector3d position = vessel.GetWorldPos3D();
+                double rate = LandingSite.SpinRate(home, position);
+                Vec3 spin = rate * SystemSnapshot.FromWorld(home.transform.up);
+                double wait = vessel.LandedOrSplashed && rate != 0.0 ? 2.0 * Math.PI / Math.Abs(rate) : 0.0;
+                double floor = Math.Min(shipBody.KeepOutRadius - 1.0, home.Radius + Math.Max(0.0, vessel.PQSAltitude()));
+                double lift = Rocket.FullAcceleration(vessel, true);
+                if (vessel.LandedOrSplashed && lift < vessel.graviticAcceleration.magnitude) return "The engines are too weak to lift off.";
+                var climb = new Climb(
+                    home.gravParameter, spin, floor, shipBody.KeepOutRadius, shipBody.KeepOutRadius + HandoverMargin, SystemSnapshot.DensityOf(home), lift);
+                Vec3? lean = !vessel.LandedOrSplashed && _launch != null && _planFromBelow ? _launch.Lean : (Vec3?)null;
+                plan = accel =>
                 {
-                    double rate = LandingSite.SpinRate(home, vessel.GetWorldPos3D());
-                    ship = LandingSite.TurningPoint(home, vessel.GetWorldPos3D(), handover, now);
-                    wait = rate != 0.0 ? 2.0 * Math.PI / Math.Abs(rate) : 0.0;
-                }
-                else
-                {
-                    ship = new FixedState(new State(handover * SystemSnapshot.FromWorld(fromCentre.normalized), SystemSnapshot.StateOf(vessel.orbit, now).Velocity));
-                }
+                    Launch launch = insert
+                        ? climb.ToOrbit(state, now, shipBody, radius, accel)
+                        : climb.Away(state, now, wait, lean, (from, at, longest) => burn(from, at, longest, accel));
+                    return launch != null ? new Result { Plan = launch.Plan, Launch = launch, Needed = launch.DeltaV } : null;
+                };
+            }
+            else if (insert)
+            {
+                plan = accel => Wrap(TransferPlanner.Insert(state, now, shipBody, radius, accel));
             }
             else
             {
                 // During a burn, plan from here. Otherwise coast up to one revolution to a better start.
-                start = IsBurning(vessel) ? now : now + StartDelay;
+                double start = IsBurning(vessel) ? now : now + (double.IsInfinity(budget) ? StartDelay : LongStartDelay);
+                double wait = 0.0;
+                ITrajectory ship;
                 if (vessel.orbit.eccentricity < 1.0)
                 {
                     KeplerOrbit orbit = SystemSnapshot.Copy(vessel.orbit, now);
@@ -844,56 +958,21 @@ namespace BrachistochroneNavigator
                 {
                     ship = new FixedState(SystemSnapshot.StateOf(vessel.orbit, start));
                 }
+
+                plan = accel => Wrap(burn(ship, start, wait, accel));
             }
 
-            double accel = PlannedAccel(gees);
-            int threads = Math.Max(1, Environment.ProcessorCount / 2);
-            var cancel = new CancellationTokenSource();
-            Func<TransferPlan> solve;
-
-            var body = target as CelestialBody;
-            if (site != null)
+            Func<Result> solve = () =>
             {
-                if (!body.hasSolidSurface) return "There is no ground to land on.";
-                if (accel < LandingThrust * body.GeeASL * StandardGravity) return "The engines are too weak to land there.";
-
-                SystemBody targetBody = system[body];
-                ITrajectory hover = site.HoverPoint(targetBody.KeepOutRadius + HandoverMargin, now);
-                solve = () => TransferPlanner.ToRendezvous(
-                    ship, shipBody, start, wait, targetBody, hover, system.Bodies, accel, threads, cancel.Token);
-            }
-            else if (body != null)
-            {
-                SystemBody targetBody = system[body];
-                if (targetBody.Parent == null) return "Pick a planet, a moon or a vessel.";
-
-                double altitude;
-                if (!double.TryParse(_altitudeText, out altitude)) return "Orbit altitude must be a number of km.";
-                double radius = body.Radius + 1000.0 * altitude;
-                if (!(radius > targetBody.KeepOutRadius))
-                {
-                    return string.Format("Orbit altitude must be above {0:F0} km.", (targetBody.KeepOutRadius - body.Radius) / 1000.0);
-                }
-
-                if (!(radius < body.sphereOfInfluence))
-                {
-                    return string.Format("Orbit altitude must be below {0:F0} km.", (body.sphereOfInfluence - body.Radius) / 1000.0);
-                }
-
-                solve = () => TransferPlanner.ToOrbit(
-                    ship, shipBody, start, wait, targetBody, radius, system.Bodies, accel, threads, cancel.Token);
-            }
-            else
-            {
-                Vessel targetVessel = target.GetVessel();
-                if (targetVessel == null || targetVessel.LandedOrSplashed) return "The target must be in orbit.";
-                if (!(targetVessel.orbit.eccentricity < 1.0)) return "The target is on an escape path.";
-
-                SystemBody targetBody = system[targetVessel.orbit.referenceBody];
-                KeplerOrbit targetOrbit = SystemSnapshot.Copy(targetVessel.orbit, now);
-                solve = () => TransferPlanner.ToRendezvous(
-                    ship, shipBody, start, wait, targetBody, targetOrbit, system.Bodies, accel, threads, cancel.Token);
-            }
+                double accel;
+                Result found = FuelBudget.Strongest(most, budget, plan, r => r.Needed, r => r.Plan.IsRough, out accel);
+                if (found == null) return null;
+                found.Accel = accel;
+                found.Reason = accel < most ? "what the fuel allows" : reason;
+                found.Needed += landing;
+                found.Available = fuel;
+                return found;
+            };
 
             if (_plan != null && (_planVessel != vessel.id || _planTarget != NameOf(target) || !SameSite(site, _site)))
             {
@@ -915,7 +994,7 @@ namespace BrachistochroneNavigator
             return null;
         }
 
-        private static double PlannedAccel(double gees) => TransferPlanner.ThrustShare * gees * StandardGravity;
+        private static Result Wrap(TransferPlan plan) => plan != null ? new Result { Plan = plan, Needed = plan.DeltaV } : null;
 
         /// <summary>Starts correcting the current plan from where the ship is. Same results as <see cref="Start"/>.</summary>
         private string StartCorrection()
@@ -925,8 +1004,9 @@ namespace BrachistochroneNavigator
             CelestialBody body = TargetBody(target);
             if (body == null) return "The target is gone.";
 
-            double gees;
-            if (!double.TryParse(_gText, out gees) || !(gees > 0.0) || double.IsInfinity(gees)) return "Acceleration must be a positive number of G.";
+            // Not more than planned, to keep to the fuel, nor than the engines give since the last staging.
+            double strongest = TransferPlanner.ThrustShare * Rocket.FullAcceleration(vessel, false);
+            double accel = strongest > 0.0 ? Math.Min(_planAccel, strongest) : _planAccel;
 
             double now = Planetarium.GetUniversalTime();
             var system = new SystemSnapshot(now);
@@ -951,14 +1031,14 @@ namespace BrachistochroneNavigator
             _taskFromBelow = false;
             _correcting = true;
             _task = Task.Run(
-                () => TransferPlanner.Correct(plan, ship, shipBody, now, targetBody, arrival, system.Bodies, PlannedAccel(gees), turnTime),
+                () => Wrap(TransferPlanner.Correct(plan, ship, shipBody, now, targetBody, arrival, system.Bodies, accel, turnTime)),
                 _cancel.Token);
             return null;
         }
 
         private void Finish()
         {
-            Task<TransferPlan> task = _task;
+            Task<Result> task = _task;
             _task = null;
             _cancel.Dispose();
             _cancel = null;
@@ -979,9 +1059,21 @@ namespace BrachistochroneNavigator
             }
             else
             {
-                _plan = task.Result;
+                Result result = task.Result;
+                _plan = result.Plan;
                 _planFromBelow = _taskFromBelow;
-                _status = _correcting ? "On course." : "Plan ready. Point at the target marker on the navball.";
+                if (!_correcting)
+                {
+                    _launch = result.Launch;
+                    _planAccel = result.Accel;
+                    _thrustReason = result.Reason;
+                    _needed = result.Needed;
+                    _available = result.Available;
+                }
+
+                _status = _correcting ? "On course."
+                    : _needed > _available ? string.Format("Not enough fuel: needs {0:N0} m/s and has {1:N0}.", _needed, _available)
+                    : "Plan ready. Point at the target marker on the navball.";
                 UpdateAlarms(_newPlan);
                 _newPlan = false;
             }

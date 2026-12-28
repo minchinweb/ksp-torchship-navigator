@@ -1,0 +1,59 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BrachistochroneSolver;
+
+namespace BrachistochroneNavigator
+{
+    /// <summary>What the ship's engines, stages and fuel can do.</summary>
+    public static class Rocket
+    {
+        /// <summary>
+        /// Full-throttle acceleration from the running engines, or from the next stage when none is running,
+        /// as on the pad (m/s²).
+        /// </summary>
+        /// <param name="here">In the air around the ship, instead of in vacuum.</param>
+        public static double FullAcceleration(Vessel vessel, bool here)
+        {
+            double running = 0.0;
+            double next = 0.0;
+            foreach (Part part in vessel.parts)
+            {
+                foreach (ModuleEngines engine in part.FindModulesImplementing<ModuleEngines>())
+                {
+                    double thrust = engine.maxThrust * engine.thrustPercentage / 100.0;
+                    if (here) thrust *= engine.atmosphereCurve.Evaluate((float)vessel.staticPressurekPa / 101.325f) / engine.atmosphereCurve.Evaluate(0f);
+                    if (engine.EngineIgnited && !engine.flameout) running += thrust;
+                    else if (part.inverseStage == vessel.currentStage - 1) next += thrust;
+                }
+            }
+
+            // Thrust is in kN and mass in tonnes, which gives m/s².
+            double mass = vessel.GetTotalMass();
+            return mass > 0.0 ? (running > 0.0 ? running : next) / mass : 0.0;
+        }
+
+        /// <summary>
+        /// Stages in the order they burn, from KSP's own Δv figures. The first is as strong as the engines are
+        /// now. Without those figures, the present engines with no end of fuel.
+        /// </summary>
+        public static List<Stage> Stages(Vessel vessel)
+        {
+            double now = FullAcceleration(vessel, false);
+            var stages = new List<Stage>();
+            VesselDeltaV known = vessel.VesselDeltaV;
+            if (!CheatOptions.InfinitePropellant && known != null && known.IsReady)
+            {
+                foreach (DeltaVStageInfo stage in known.OperatingStageInfo.OrderByDescending(s => s.stage))
+                {
+                    if (!(stage.deltaVinVac > 0f) || !(stage.startMass > 0f)) continue;
+                    double accel = stages.Count == 0 && now > 0.0 ? now : stage.thrustVac / (double)stage.startMass;
+                    stages.Add(new Stage(accel, stage.deltaVinVac));
+                }
+            }
+
+            if (stages.Count == 0 && now > 0.0) stages.Add(new Stage(now, double.PositiveInfinity));
+            return stages;
+        }
+    }
+}

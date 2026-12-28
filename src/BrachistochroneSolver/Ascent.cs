@@ -16,6 +16,9 @@ namespace BrachistochroneSolver
         private const double FreePressure = 200.0;
         private const double LeastAngle = 5.0 * Math.PI / 180.0;
 
+        // Upward thrust while the ship cannot coast to the top yet, as a multiple of its weight.
+        private const double HoldShare = 1.25;
+
         // How fast a speed error is removed (s).
         private const double SpeedTime = 1.0;
 
@@ -50,14 +53,55 @@ namespace BrachistochroneSolver
             planned = planned / planned.Length;
             climbed = Math.Max(0.0, Math.Min(1.0, climbed));
 
-            // Lowest pitch allowed. The square root gives 45° at a quarter of the way up, as in a usual launch.
-            double lowest = 0.5 * Math.PI * (1.0 - Math.Sqrt(climbed));
+            // Lowest pitch allowed: 56° at a quarter of the way up. Turning sooner than this tips a ship of
+            // 1.3 to 1.5 G over before it climbs fast enough, and it falls back.
+            double lowest = 0.5 * Math.PI * (1.0 - Math.Pow(climbed, 0.7));
             double pitch = Math.Asin(Math.Max(-1.0, Math.Min(1.0, Vec3.Dot(up, planned))));
             if (climbed >= 1.0 || pitch >= lowest) return planned;
 
             Vec3 level = planned - Vec3.Dot(up, planned) * up;
             if (level.Length < 1e-9) return up;
             return Math.Sin(lowest) * up + (Math.Cos(lowest) / level.Length) * level;
+        }
+
+        /// <summary>Highest point of the ship's path without thrust, from the body's centre (m). Infinite on an escape.</summary>
+        public static double Apoapsis(State ship, double mu)
+        {
+            double distance = ship.Position.Length;
+            double energy = 0.5 * Vec3.Dot(ship.Velocity, ship.Velocity) - mu / distance;
+            if (energy >= 0.0) return double.PositiveInfinity;
+            double spin = Vec3.Cross(ship.Position, ship.Velocity).Length;
+            return -0.5 * mu / energy * (1.0 + Math.Sqrt(Math.Max(0.0, 1.0 + 2.0 * energy * spin * spin / (mu * mu))));
+        }
+
+        /// <summary>
+        /// Where to point in a climb: <see cref="Direction"/>, but high enough to keep climbing, and
+        /// <see cref="Steady"/> in the air.
+        /// </summary>
+        /// <param name="ship">Position and velocity relative to the body's centre, in fixed axes.</param>
+        /// <param name="airspeed">Velocity relative to the air (m/s).</param>
+        /// <param name="ground">Distance of the ground from the centre (m).</param>
+        /// <param name="top">Distance of the top of the air, or of the highest terrain (m).</param>
+        public static Vec3 Nose(State ship, Vec3 airspeed, Vec3 planned, double ground, double top, double density, double gravity, double fullAccel)
+        {
+            double distance = ship.Position.Length;
+            Vec3 up = ship.Position / distance;
+            Vec3 nose = Direction(up, planned, (distance - ground) / (top - ground));
+
+            // Unless it is fast enough to coast up the rest of the way, the ship must hold itself up.
+            double rising = Vec3.Dot(ship.Velocity, up);
+            Vec3 level = ship.Velocity - rising * up;
+            double weight = Math.Max(0.0, gravity - Vec3.Dot(level, level) / distance);
+            double needed = Math.Sqrt(2.0 * weight * Math.Max(0.0, top - distance));
+            if (rising < needed)
+            {
+                double pitch = Math.Asin(Math.Min(1.0, HoldShare * weight / fullAccel));
+                double present = Math.Asin(Math.Max(-1.0, Math.Min(1.0, Vec3.Dot(nose, up))));
+                Vec3 side = nose - Vec3.Dot(nose, up) * up;
+                if (present < pitch) nose = side.Length < 1e-9 ? up : Math.Sin(pitch) * up + (Math.Cos(pitch) / side.Length) * side;
+            }
+
+            return Steady(nose, airspeed, density);
         }
 
         /// <summary>

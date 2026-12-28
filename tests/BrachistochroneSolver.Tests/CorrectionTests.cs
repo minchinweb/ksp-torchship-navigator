@@ -124,6 +124,82 @@ namespace BrachistochroneSolver.Tests
             Assert.True(most <= 1.0, "needs more than full thrust");
         }
 
+        // The whole launch: climb, plan again in the climb every 5 s as the mod does, then burn.
+        [Theory]
+        [InlineData("Kerbin", 7.0e5, 1.2)]
+        [InlineData("Kerbin", 7.0e5, 1.3)]
+        [InlineData("Kerbin", 7.0e5, 1.5)]
+        [InlineData("Kerbin", 7.0e5, 2.0)]
+        [InlineData("Kerbin", 7.0e5, 3.0)]
+        [InlineData("Kerbin", 7.0e5, 9.0)]
+        [InlineData("Mun", 3.0e5, 1.5)]
+        [InlineData("Mun", 3.0e5, 9.0)]
+        public void Launch_EndsInTheRequestedOrbit(string to, double endRadius, double gees)
+        {
+            SystemBody kerbin = _bodies["Kerbin"];
+            SystemBody target = _bodies[to];
+            var bodies = new List<SystemBody>(_bodies.Values);
+            double engines = gees * OneG;
+            double accel = TransferPlanner.ThrustShare * engines;
+            const double day = 21549.4;
+            var spin = new Vec3(0.0, 0.0, 2.0 * Math.PI / day);
+            Func<double, double> density = r => r < 6.7e5 ? 1.225 * Math.Exp((6.0e5 - r) / 5600.0) : 0.0;
+            var climb = new Climb(kerbin.Mu, spin, 6.0e5, kerbin.KeepOutRadius, kerbin.KeepOutRadius + 1000.0, density, engines);
+            Func<ITrajectory, double, double, TransferPlan> planner = (from, start, wait) =>
+                TransferPlanner.ToOrbit(from, kerbin, start, wait, target, endRadius, bodies, accel, Threads);
+            Vec3 pad = 6.0007e5 * Vec3.UnitX;
+            var clock = Stopwatch.StartNew();
+            Func<Climb, State, double, double, Vec3?, Launch?> prepare = (rules, from, at, wait, lean) => to == "Kerbin"
+                ? rules.ToOrbit(from, at, kerbin, endRadius, accel)
+                : rules.Away(from, at, wait, lean, planner);
+            Launch? launch = prepare(climb, new State(pad, Vec3.Cross(spin, pad)), StartTime, day, null);
+            Assert.NotNull(launch);
+            double time = launch!.LiftOff;
+            TransferPlan plan = launch.Plan;
+            double took = clock.Elapsed.TotalSeconds;
+
+            // Launch when it says, in short climbs with a new plan after each.
+            double duration;
+            double turned = spin.Z * (time - StartTime);
+            Vec3 position = 6.0007e5 * new Vec3(Math.Cos(turned), Math.Sin(turned), 0.0);
+            var state = new State(position, Vec3.Cross(spin, position));
+            while (state.Position.Length < kerbin.KeepOutRadius)
+            {
+                double next = Math.Min(kerbin.KeepOutRadius, state.Position.Length + 7000.0);
+                var leg = new Climb(kerbin.Mu, spin, 6.0e5, kerbin.KeepOutRadius, next, density, engines);
+                Assert.True(leg.TryFly(state, launch.Lean, launch.CoastAt, out state, out duration, out _), "fell back");
+                time += duration;
+                launch = prepare(climb, state, time, 0.0, launch.Lean) ?? launch;
+            }
+
+            plan = to == "Kerbin"
+                ? TransferPlanner.Insert(state, time, kerbin, endRadius, accel) ?? launch.Plan
+                : planner(new KeplerOrbit(state, kerbin.Mu, time), time, 0.0) ?? launch.Plan;
+            double start2 = time;
+            var ship = new FlightSimulation(
+                bodies, kerbin, state, time, engines, double.PositiveInfinity, 20.0 * Math.PI / 180.0, plan.DirectionAt(time, 0.0));
+            double planned = time;
+            for (double next; !double.IsPositiveInfinity(next = plan.NextCorrection(planned));)
+            {
+                TransferPlan flown = plan;
+                ship.Burn(Math.Max(next, ship.Time), t => flown.DirectionAt(t, 9.0), (t, pointing) => flown.AccelAt(t, pointing, 9.0));
+                planned = ship.Time;
+                plan = TransferPlanner.Correct(plan, ship.State, ship.Body, ship.Time, target, plan.Arrival, bodies, accel, 9.0) ?? plan;
+            }
+
+            TransferPlan last = plan;
+            ship.Burn(plan.ArrivalTime, t => last.DirectionAt(t, 9.0), (t, pointing) => last.AccelAt(t, pointing, 9.0));
+            double radius = ship.State.Position.Length;
+            double speed = ship.State.Velocity.Length;
+            _output.WriteLine($"launch to {to} {gees} G: planned in {took:F1} s, out of the air at {state.Velocity.Length:F0} m/s, then {ship.Spent:F0} m/s in {ship.Time - start2:F0} s, " +
+                $"radius error {radius - endRadius:F0} m, speed error {speed - Math.Sqrt(target.Mu / endRadius):F2} m/s, crashed {ship.Crashed}, at {ship.Body.Name}");
+            if (to == "Kerbin") Assert.InRange(ship.Spent, 0.0, 1600.0);
+            Assert.False(ship.Crashed);
+            Assert.Equal(target, ship.Body);
+            Assert.InRange(radius, endRadius - 100.0, endRadius + 100.0);
+            Assert.InRange(speed, Math.Sqrt(target.Mu / endRadius) - 1.0, Math.Sqrt(target.Mu / endRadius) + 1.0);
+        }
+
         // From rest above the launch site, the orbit is 30 km up and 2.1 km/s away.
         [Theory]
         [InlineData(0.0, 9.0, 3600.0)]
@@ -150,7 +226,8 @@ namespace BrachistochroneSolver.Tests
         [InlineData("Kerbin", 7.0e5, "Mun", 2.0e5, 138984.0, 0.0, 1.0)]
         [InlineData("Mun", 3.0e5, "Kerbin", 6.0e5, 21549.4, 0.0, 9.0)]
         [InlineData("Mun", 3.0e5, "Kerbin", 6.0e5, 21549.4, 60.0, 9.0)]
-        public void TripToALandingSite_EndsAtRestAboveIt(string from, double startRadius, string to, double radius, double day, double longitude, double gees)
+        [InlineData("Mun", 3.0e5, "Kerbin", 6.0e5, 21549.4, 60.0, 2.0)]
+        public void TripToALandingSite_EndsAboveItFalling(string from, double startRadius, string to, double radius, double day, double longitude, double gees)
         {
             SystemBody shipBody = _bodies[from];
             SystemBody target = _bodies[to];
@@ -161,8 +238,10 @@ namespace BrachistochroneSolver.Tests
             Vec3 facing = to == "Mun" ? -target.Orbit.PositionAt(StartTime) : shipBody.Orbit.PositionAt(StartTime);
             double angle = Math.Atan2(facing.Y, facing.X) + longitude * Math.PI / 180.0;
             double hover = target.KeepOutRadius + 1000.0;
-            ITrajectory site = Ascent.TurningPoint(
-                hover * new Vec3(Math.Cos(angle), Math.Sin(angle), 0.0), new Vec3(0.0, 0.0, 1.0), 2.0 * Math.PI / day, StartTime);
+            double ground = target.Mu / (radius * radius);
+            double fall = Descent.EntrySpeed(hover - radius, ground, engines, to == "Kerbin");
+            ITrajectory site = Descent.FallingPast(Ascent.TurningPoint(
+                hover * new Vec3(Math.Cos(angle), Math.Sin(angle), 0.0), new Vec3(0.0, 0.0, 1.0), 2.0 * Math.PI / day, StartTime), fall);
 
             TransferPlan plan = TransferPlanner.ToRendezvous(orbit, shipBody, StartTime, orbit.Period, target, site, bodies, accel, Threads);
             Assert.NotNull(plan);

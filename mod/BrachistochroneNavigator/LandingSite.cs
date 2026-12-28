@@ -51,7 +51,11 @@ namespace BrachistochroneNavigator
             double latitude = 0.0;
             double longitude = 0.0;
             if (node == null || !node.TryGetValue("latitude", ref latitude) || !node.TryGetValue("longitude", ref longitude)) return null;
-            return new LandingSite(body, latitude, longitude, node.GetValue("name") ?? "waypoint");
+            var site = new LandingSite(body, latitude, longitude, node.GetValue("name") ?? "waypoint");
+            double speed = 0.0;
+            node.TryGetValue("fallSpeed", ref speed);
+            site.FallSpeed = speed;
+            return site;
         }
 
         public void Save(ConfigNode node)
@@ -59,6 +63,7 @@ namespace BrachistochroneNavigator
             node.AddValue("latitude", _latitude);
             node.AddValue("longitude", _longitude);
             node.AddValue("name", Name);
+            node.AddValue("fallSpeed", FallSpeed);
         }
 
         public bool IsSameAs(LandingSite other) =>
@@ -73,10 +78,19 @@ namespace BrachistochroneNavigator
             return Vector3d.Angle(ship, Position - Body.position) * Math.PI / 180.0 * ship.magnitude;
         }
 
-        /// <summary>Place above the site where the burn ends and the descent starts, turning with the ground.</summary>
+        /// <summary>Distance of the ground, or of the sea, from the body's centre (m).</summary>
+        public double GroundRadius => Body.Radius + Math.Max(0.0, Body.TerrainAltitude(_latitude, _longitude));
+
+        /// <summary>
+        /// Place above the site where the burn ends and the descent starts, turning with the ground. The ship
+        /// passes it falling at <see cref="FallSpeed"/>.
+        /// </summary>
         /// <param name="radius">Its distance from the body's centre (m).</param>
         public ITrajectory HoverPoint(double radius, double time) =>
-            TurningPoint(Body, Position, radius, time);
+            Descent.FallingPast(TurningPoint(Body, Position, radius, time), FallSpeed);
+
+        /// <summary>See <see cref="HoverPoint"/> (m/s). Set when planning, and kept until the ship has landed.</summary>
+        public double FallSpeed { get; set; }
 
         /// <summary>
         /// Thrust acceleration to descend with now, in world axes (m/s²).
