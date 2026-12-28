@@ -128,7 +128,8 @@ namespace BrachistochroneSolver.Tests
                 pad, kerbin, StartTime, day, target, endRadius, new List<SystemBody>(_bodies.Values), gees * OneG, Threads);
 
             Assert.NotNull(plan);
-            _output.WriteLine($"plan pad-{to} {gees} G: launch wait {plan.Burn.StartTime - StartTime:F0} s, burn {plan.Burn.TotalTime:F1} s, rough {plan.IsRough}");
+            Assert.InRange((plan.FlipTime!.Value - plan.Burn.StartTime) / plan.Burn.TotalTime, 0.3, 0.7);
+            _output.WriteLine($"plan pad-{to} {gees} G: flip at {plan.Burn.FlipTime / plan.Burn.TotalTime:P1}, launch wait {plan.Burn.StartTime - StartTime:F0} s, burn {plan.Burn.TotalTime:F1} s, rough {plan.IsRough}");
             Assert.False(plan.IsRough);
             State end = Fly(plan, pad, kerbin, target, gees * OneG);
             Assert.InRange(end.Position.Length, endRadius - 100.0, endRadius + 100.0);

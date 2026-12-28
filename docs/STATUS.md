@@ -1,6 +1,6 @@
 # Status: brachistochrone burns in KSP
 
-Last updated: with the map markers, on `master`. New here? Start with [HANDOFF.md](HANDOFF.md).
+Last updated: with the flip alarms, on `master`. New here? Start with [HANDOFF.md](HANDOFF.md).
 
 ## Summary
 
@@ -25,7 +25,7 @@ Last updated: with the map markers, on `master`. New here? Start with [HANDOFF.m
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 71 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 75 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -70,8 +70,10 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 - Create nodes and Execute are placeholders. The user steers by the pitch and heading in the window, or lets SAS do it (next point).
 - **The burn direction is KSP's target.** `BurnTarget` is a stand-in target 1,000 km away along the burn, so the pink target marker shows it and SAS in Target mode follows it. The window remembers the real target and puts it back on arrival or when the box is unticked. Meanwhile KSP shows no approach markers for the real target, and a save made then loses it. `MapMarkers` draws the burn direction and the real target on the map instead.
 - `BurnTarget` must report the ship's own orbit. KSP drops a target without an orbit driver while the ship orbits the Sun.
+- **Flip alarms.** `FlipAlarms` sets one alarm per ship, a chosen time before the middle of the flip, in the stock alarm clock, Kerbal Alarm Clock, or both. Corrections move it. An alarm the user deletes stays deleted until the next press of Plan. Kerbal Alarm Clock is reached by reflection, written from its published source and never run against it.
+- **No maneuver node for the flip.** A node is a sudden change of speed followed by coasting. The engines never stop here, so a node would draw a wrong orbit and count the wrong Δv.
 - The plan assumes the ship can flip instantly.
-- The mod has not been run in KSP. Launching KSP needs the user's go-ahead. To check there: solve time on KSP's older runtime, `pqsController.radiusMax` as the terrain height, the shared orbit frame, and that SAS follows `BurnTarget`, also around the Sun, and that the map markers line up.
+- The mod has not been run in KSP. Launching KSP needs the user's go-ahead. To check there: solve time on KSP's older runtime, `pqsController.radiusMax` as the terrain height, the shared orbit frame, and that SAS follows `BurnTarget`, also around the Sun, that the map markers line up, and both alarm clocks.
 
 ## Milestones
 
@@ -122,5 +124,7 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 | `a6991a5` | Pointer, planning from the ground, suborbital fix |
 | `e75f1b9` | Burn direction as KSP's target, for SAS |
 | `0203d33` | Burn direction and destination on the map |
+| `2c661e5` | Handoff note |
+| (this commit) | Flip time and flip alarms |
 
 The first three commits do not carry the model attribution line; the user has not asked for them to be amended.

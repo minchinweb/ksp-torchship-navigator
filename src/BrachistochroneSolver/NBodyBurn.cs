@@ -35,6 +35,7 @@ namespace BrachistochroneSolver
             Iterations = iterations;
             PositionError = positionError;
             VelocityError = velocityError;
+            FlipTime = FindFlip();
         }
 
         /// <summary>True when the end state matched the target's state within tolerance.</summary>
@@ -68,6 +69,12 @@ namespace BrachistochroneSolver
         /// <summary>Final velocity error at the target (m/s).</summary>
         public double VelocityError { get; }
 
+        /// <summary>
+        /// Seconds after the burn starts when the thrust is halfway through turning from its first direction
+        /// to its last. Null when they are less than 90° apart, as when the flip is already done.
+        /// </summary>
+        public double? FlipTime { get; }
+
         /// <summary>Unit thrust direction at <paramref name="elapsed"/> seconds after the burn starts.</summary>
         public Vec3 ThrustDirectionAt(double elapsed)
         {
@@ -80,6 +87,26 @@ namespace BrachistochroneSolver
             fraction = Math.Max(0.0, Math.Min(1.0, fraction));
             Vec3 costate = (1.0 - fraction) * _costateSamples[after - 1] + fraction * _costateSamples[after];
             return costate.Length > 0.0 ? costate / costate.Length : Vec3.Zero;
+        }
+
+        private double? FindFlip()
+        {
+            if (SampleTimes.Length < 2) return null;
+            Vec3 first = ThrustDirectionAt(0.0);
+            Vec3 last = ThrustDirectionAt(TotalTime);
+            if (!(Vec3.Dot(first, last) < 0.0)) return null;
+
+            // Zero when the costate is as close to the first direction as to the last.
+            Vec3 turn = last - first;
+            double before = Vec3.Dot(_costateSamples[0], turn);
+            for (int i = 1; i < SampleTimes.Length; i++)
+            {
+                double after = Vec3.Dot(_costateSamples[i], turn);
+                if (after >= 0.0) return SampleTimes[i - 1] + (SampleTimes[i] - SampleTimes[i - 1]) * before / (before - after);
+                before = after;
+            }
+
+            return null;
         }
     }
 }

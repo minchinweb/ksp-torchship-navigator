@@ -6,8 +6,8 @@ Written 2026-12-27, for a new session that has only this repository. Read this f
 
 The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachistochrone") burns: thrust all the way, flip near the middle, arrive at matching speed.
 
-- **Solver** (`src/`, plain C#): works. All 71 tests passed in the last full run, at `a6991a5`. Solver and tests have not changed since.
-- **Mod** (`mod/`): builds with no warnings at `0203d33`. **It has never been loaded in KSP.** Treat everything in `mod/` as unproven.
+- **Solver** (`src/`, plain C#): works. All 75 tests passed in the last full run, with the flip alarms.
+- **Mod** (`mod/`): builds with no warnings. **It has never been loaded in KSP.** Treat everything in `mod/` as unproven.
 - **Autopilot**: not built. The mod shows where to point, and SAS in Target mode should follow. The user works the throttle.
 
 ## Getting the code
@@ -56,6 +56,7 @@ Without KSP's DLLs the mod cannot be compiled, so avoid editing `mod/` there. Th
 | `mod/.../SystemSnapshot.cs` | Copies KSP's state. The y and z axes are swapped between world and orbit coordinates |
 | `mod/.../BurnTarget.cs` | Stand-in target along the burn, so SAS can follow it |
 | `mod/.../MapMarkers.cs` | Burn line and destination on the map |
+| `mod/.../FlipAlarms.cs` | Flip alarms in the stock clock and Kerbal Alarm Clock |
 
 `TransferPlannerTests.cs` has the stock bodies' data and `Fly`, which re-flies a plan independently. Start there for any simulation.
 
@@ -87,7 +88,8 @@ Use a clean copy, never the user's modded install. Ask before launching KSP. Loo
 5. Fly the burn with corrections on. The arrival time stays steady and the ship ends in the requested orbit.
 6. On the pad: the pointer starts straight up. Then check the drift suspicion above.
 7. In orbit around the Sun: "Burn direction" stays the target. KSP drops targets there unless they report an orbit driver, which `BurnTarget` works around.
-8. Unticking the box, arriving, and switching ships each give the right target back.
+8. Tick each flip alarm. It appears in that clock, moves when a correction moves the flip, stops time warp when due, and stays gone if deleted. Kerbal Alarm Clock has to be added to the clean copy for this.
+9. Unticking the box, arriving, and switching ships each give the right target back.
 
 ## Lessons already paid for
 

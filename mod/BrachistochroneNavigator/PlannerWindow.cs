@@ -40,6 +40,14 @@ namespace BrachistochroneNavigator
         private bool _keepCorrecting = true;
         private bool _guide = true;
 
+        // Made on first use, once KSP has loaded all mods.
+        private StockAlarmClock _stockClock;
+        private KerbalAlarmClock _kerbalClock;
+        private bool _stockAlarm;
+        private bool _kerbalAlarm;
+        private string _leadText = "60";
+        private bool _newPlan;
+
         private TransferPlan _plan;
         private string _planTarget;
         private Guid _planVessel;
@@ -191,12 +199,14 @@ namespace BrachistochroneNavigator
             bool guide = GUILayout.Toggle(_guide, "Point the target marker along the burn");
             if (guide && !_guide) _engage = true;
             _guide = guide;
+            DrawAlarms();
 
             if (_task == null)
             {
                 if (GUILayout.Button("Plan"))
                 {
                     _engage = true;
+                    _newPlan = true;
                     Plan();
                 }
             }
@@ -217,6 +227,11 @@ namespace BrachistochroneNavigator
                     ? (_planFromBelow ? "Leave the air in: " : "Burn starts in: ") + FormatDuration(_plan.Burn.StartTime - now)
                     : "Burn started: " + FormatDuration(now - _plan.Burn.StartTime) + " ago");
                 GUILayout.Label("Burn time: " + FormatDuration(_plan.Burn.TotalTime));
+                if (_plan.FlipTime.HasValue && _plan.FlipTime.Value > now)
+                {
+                    GUILayout.Label("Flip in: " + FormatDuration(_plan.FlipTime.Value - now));
+                }
+
                 GUILayout.Label("Arrival in: " + FormatDuration(_plan.ArrivalTime - now));
                 GUILayout.Label(string.Format("Δv: {0:F1} m/s", _plan.DeltaV));
                 GUILayout.Label(string.Format("Closest pass: {0:F0} km above the danger zone", _plan.Clearance / 1000.0));
@@ -235,6 +250,53 @@ namespace BrachistochroneNavigator
 
             GUILayout.EndVertical();
             GUI.DragWindow();
+        }
+
+        private void DrawAlarms()
+        {
+            if (_stockClock == null)
+            {
+                _stockClock = new StockAlarmClock();
+                _kerbalClock = new KerbalAlarmClock();
+            }
+
+            string lead = Field("Flip alarm, s before", _leadText);
+            bool leadChanged = lead != _leadText;
+            _leadText = lead;
+            DrawAlarm(_stockClock, ref _stockAlarm, leadChanged);
+            if (_kerbalClock.Installed) DrawAlarm(_kerbalClock, ref _kerbalAlarm, leadChanged);
+        }
+
+        private void DrawAlarm(IFlipAlarmClock clock, ref bool on, bool leadChanged)
+        {
+            bool wasOn = on;
+            on = GUILayout.Toggle(on, "Flip alarm: " + clock.Name);
+            if (on != wasOn || (on && leadChanged)) UpdateAlarm(clock, on, on);
+        }
+
+        /// <summary>Sets, moves or removes the flip alarms to match the plan.</summary>
+        private void UpdateAlarms(bool create)
+        {
+            if (_stockAlarm) UpdateAlarm(_stockClock, true, create);
+            if (_kerbalAlarm) UpdateAlarm(_kerbalClock, true, create);
+        }
+
+        private void UpdateAlarm(IFlipAlarmClock clock, bool wanted, bool create)
+        {
+            Vessel vessel = FlightGlobals.ActiveVessel;
+            double lead;
+            if (vessel == null || vessel.id != _planVessel) return;
+            if (!double.TryParse(_leadText, out lead) || !(lead >= 0.0) || double.IsInfinity(lead)) return;
+
+            try
+            {
+                FlipAlarms.Update(clock, vessel, wanted && _plan != null ? _plan.FlipTime : null, lead, create);
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                _status = "Could not set the alarm in " + clock.Name + ". See KSP.log.";
+            }
         }
 
         private void DrawEngines()
@@ -433,7 +495,12 @@ namespace BrachistochroneNavigator
                     ship, shipBody, start, wait, targetBody, targetOrbit, system.Bodies, accel, threads, cancel.Token);
             }
 
-            if (_plan != null && (_planVessel != vessel.id || _planTarget != TargetName())) _plan = null;
+            if (_plan != null && (_planVessel != vessel.id || _planTarget != TargetName()))
+            {
+                _plan = null;
+                UpdateAlarms(false);
+            }
+
             _planTarget = TargetName();
             _destination = target;
             _destinationVessel = target.GetVessel();
@@ -472,6 +539,8 @@ namespace BrachistochroneNavigator
                 _plan = task.Result;
                 _planFromBelow = _taskFromBelow;
                 _status = "Plan ready. Point at the target marker on the navball.";
+                UpdateAlarms(_newPlan);
+                _newPlan = false;
             }
         }
 

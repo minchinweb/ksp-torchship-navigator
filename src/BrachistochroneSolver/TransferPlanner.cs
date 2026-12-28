@@ -27,6 +27,9 @@ namespace BrachistochroneSolver
 
         public double ArrivalTime => Burn.StartTime + Burn.TotalTime;
 
+        /// <summary>When the ship should be halfway through its flip, or null when no flip is left.</summary>
+        public double? FlipTime => Burn.StartTime + Burn.FlipTime;
+
         /// <summary>Thrust is on for the whole burn, so this is acceleration times burn time (m/s).</summary>
         public double DeltaV { get; }
 
