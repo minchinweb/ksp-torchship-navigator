@@ -2,3 +2,7 @@ bin/
 obj/
 .vs/
 *.user
+
+# Local clean copy of KSP, and the .NET SDK used to build here
+/KSP-dev-stock/
+/.dotnet/

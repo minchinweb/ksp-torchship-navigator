@@ -111,7 +111,7 @@ The first version failed badly. Each correction searched again, so the arrival p
 
 ## Decisions so far
 
-- Development uses the clean copy `D:\KSP-dev-stock`, not the live modded install.
+- Development uses the clean copy `KSP-dev-stock\` in this repository (not tracked by git), not the live modded install.
 - Double precision (`Vec3`). `System.Numerics.Vector3` is single precision and loses kilometres at KSP distances.
 - The stock toolbar is the default.
 - Max acceleration is entered in G. Constant thrust for now; variable thrust (altitude, shrinking mass) is deferred.

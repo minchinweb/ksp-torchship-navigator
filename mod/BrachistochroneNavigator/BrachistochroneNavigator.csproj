@@ -14,7 +14,7 @@
 
   <PropertyGroup>
     <!-- Clean development copy of KSP 1.12.5 (see docs/DESIGN.md). Never the live modded install. -->
-    <KspDevCopy Condition="'$(KspDevCopy)' == ''">D:\KSP-dev-stock</KspDevCopy>
+    <KspDevCopy Condition="'$(KspDevCopy)' == ''">$(MSBuildProjectDirectory)\..\..\KSP-dev-stock</KspDevCopy>
     <KspManaged>$(KspDevCopy)\KSP_x64_Data\Managed</KspManaged>
     <ModGameData>$(KspDevCopy)\GameData\BrachistochroneNavigator</ModGameData>
   </PropertyGroup>
