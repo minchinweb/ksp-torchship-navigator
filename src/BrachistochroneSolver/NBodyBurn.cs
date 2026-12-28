@@ -47,7 +47,7 @@ namespace BrachistochroneSolver
         /// <summary>Initial costate λr(0).</summary>
         public Vec3 D { get; }
 
-        /// <summary>Initial velocity costate λv(0), a unit vector.</summary>
+        /// <summary>Initial velocity costate λv(0), a unit vector. For a braking burn, the first thrust vector (m/s²).</summary>
         public Vec3 C { get; }
 
         /// <summary>Burn start time (s).</summary>

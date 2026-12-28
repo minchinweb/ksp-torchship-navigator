@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,12 +10,18 @@ namespace BrachistochroneSolver
     /// <summary>A burn from the ship's orbit to a target orbit.</summary>
     public sealed class TransferPlan
     {
-        public TransferPlan(NBodyBurn burn, double accel, double clearance, SystemBody frame)
+        private readonly double _accel;
+
+        /// <param name="accel">Thrust acceleration (m/s²), or 0 for a braking burn, which sets its own.</param>
+        /// <param name="arrival">Path to arrive on, relative to the target body.</param>
+        public TransferPlan(NBodyBurn burn, double accel, double clearance, SystemBody frame, ITrajectory arrival)
         {
+            _accel = accel;
             Burn = burn;
-            DeltaV = accel * burn.TotalTime;
             Clearance = clearance;
             Frame = frame;
+            Arrival = arrival;
+            DeltaV = AccelAt(burn.StartTime + 0.5 * burn.TotalTime) * burn.TotalTime;
         }
 
         public NBodyBurn Burn { get; }
@@ -36,6 +43,70 @@ namespace BrachistochroneSolver
         /// <summary>Smallest height of the path above any body's keep-out radius (m).</summary>
         public double Clearance { get; }
 
+        /// <summary>True after the flip, when corrections change the thrust instead of flipping again.</summary>
+        public bool IsBraking => _accel == 0.0;
+
+        /// <summary>Path to arrive on, relative to the target body. Corrections keep to it.</summary>
+        public ITrajectory Arrival { get; }
+
+        /// <summary>Acceleration the engines should give at <paramref name="time"/> (m/s²).</summary>
+        public double AccelAt(double time)
+        {
+            if (!IsBraking) return _accel;
+            double elapsed = Math.Max(0.0, Math.Min(Burn.TotalTime, time - Burn.StartTime));
+            return (Burn.C - elapsed * Burn.D).Length;
+        }
+
+        /// <summary>
+        /// Direction to point at <paramref name="time"/>. Starts the flip half of <paramref name="turnTime"/>
+        /// early, so that the ship is halfway round when the plan is.
+        /// </summary>
+        /// <param name="turnTime">Time the ship takes to turn around (s).</param>
+        public Vec3 DirectionAt(double time, double turnTime)
+        {
+            double elapsed = time - Burn.StartTime;
+            double? flip = Burn.FlipTime;
+            bool turning = flip.HasValue && elapsed < flip.Value + 0.5 * turnTime && elapsed > flip.Value - 0.5 * turnTime;
+            return Burn.ThrustDirectionAt(turning ? flip.Value + 0.5 * turnTime : elapsed);
+        }
+
+        /// <summary>Everything needed to steer by the plan and correct it, as one line for a save file.</summary>
+        public string ToText()
+        {
+            var arrival = new State(Arrival.PositionAt(ArrivalTime), Arrival.VelocityAt(ArrivalTime));
+            var numbers = new List<double> { _accel, Clearance, Burn.StartTime, Burn.TotalTime, Burn.PositionError, Burn.VelocityError };
+            foreach (Vec3 v in new[] { Burn.C, Burn.D, arrival.Position, arrival.Velocity }) numbers.AddRange(new[] { v.X, v.Y, v.Z });
+            return Burn.Converged + " " + string.Join(" ", numbers.Select(n => n.ToString("R", CultureInfo.InvariantCulture)));
+        }
+
+        /// <summary>
+        /// Plan from <see cref="ToText"/>, or null when the text is damaged. It has no path samples and no
+        /// <see cref="Frame"/>. Works for burns that steer along C − D·t, as all from <see cref="TransferPlanner"/> do.
+        /// </summary>
+        /// <param name="targetMu">Gravitational parameter of the body arrived at (m³/s²).</param>
+        public static TransferPlan FromText(string text, double targetMu)
+        {
+            string[] parts = (text ?? string.Empty).Split(' ');
+            bool converged;
+            if (parts.Length != 19 || !bool.TryParse(parts[0], out converged)) return null;
+
+            var n = new double[18];
+            for (int i = 0; i < n.Length; i++)
+            {
+                if (!double.TryParse(parts[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out n[i])
+                    || double.IsNaN(n[i]) || double.IsInfinity(n[i])) return null;
+            }
+
+            double total = n[3];
+            if (!(total > 0.0)) return null;
+            var c = new Vec3(n[6], n[7], n[8]);
+            var d = new Vec3(n[9], n[10], n[11]);
+            var burn = new NBodyBurn(
+                converged, total, d, c, n[2], new[] { 0.0, total }, new Vec3[0], new[] { c, c - total * d }, 0, n[4], n[5]);
+            var arrival = new State(new Vec3(n[12], n[13], n[14]), new Vec3(n[15], n[16], n[17]));
+            return new TransferPlan(burn, n[0], n[1], null, new KeplerOrbit(arrival, targetMu, n[2] + total));
+        }
+
         /// <summary>Body at the origin of the frame the burn was solved in.</summary>
         public SystemBody Frame { get; }
     }
@@ -52,6 +123,12 @@ namespace BrachistochroneSolver
     /// </remarks>
     public static class TransferPlanner
     {
+        /// <summary>
+        /// Share of full thrust to plan with. The rest is for corrections after the flip, which may need
+        /// to brake harder than planned.
+        /// </summary>
+        public const double ThrustShare = 0.95;
+
         private const int Departures = 12;
         private const int Arrivals = 12;
         private const int CoastChecks = 360;
@@ -124,6 +201,41 @@ namespace BrachistochroneSolver
             return Search(ship, shipBody, earliestStart, maxWait, targetBody, new[] { targetOrbit }, system, accel, maxThreads, cancel);
         }
 
+        /// <summary>
+        /// Plans again from where the ship is, keeping the arrival point of <paramref name="plan"/>. Before
+        /// the flip the burn is as fast as possible. After it, only direction and thrust are adjusted.
+        /// Null when that fails or would hit something. The old plan is then still the best guide.
+        /// </summary>
+        /// <param name="ship">Ship relative to <paramref name="shipBody"/> at <paramref name="time"/>.</param>
+        /// <param name="target">Body the arrival path belongs to.</param>
+        /// <param name="arrival">Fresh path of a moving target, or that of <paramref name="plan"/>.</param>
+        /// <param name="turnTime">Time the ship takes to turn around (s).</param>
+        public static TransferPlan Correct(
+            TransferPlan plan,
+            State ship,
+            SystemBody shipBody,
+            double time,
+            SystemBody target,
+            ITrajectory arrival,
+            IReadOnlyList<SystemBody> system,
+            double accel,
+            double turnTime)
+        {
+            var frame = new PlanningFrame(shipBody, target, system);
+            ITrajectory body = frame.TrajectoryOf(shipBody);
+            var start = new State(ship.Position + body.PositionAt(time), ship.Velocity + body.VelocityAt(time));
+            var goal = new ChainedTrajectory(frame.TrajectoryOf(target), arrival);
+
+            bool braking = !plan.FlipTime.HasValue || time >= plan.FlipTime.Value - 0.5 * turnTime;
+            NBodyBurn burn = braking
+                ? GuidedBurnSolver.SolveBraking(start, time, goal, frame.Gravity, plan.ArrivalTime - time)
+                : GuidedBurnSolver.Solve(start, time, goal, frame.Gravity, accel);
+            if (burn == null || !burn.Converged) return null;
+
+            double clearance = ArrivalPhaseSearch.Clearance(burn, frame.KeepOuts);
+            return clearance >= 0.0 ? new TransferPlan(burn, braking ? 0.0 : accel, clearance, frame.Origin, arrival) : null;
+        }
+
         private static TransferPlan Search(
             ITrajectory ship,
             SystemBody shipBody,
@@ -151,7 +263,7 @@ namespace BrachistochroneSolver
                 if (burn.PositionSamples.Length == 0) return null;
 
                 double clearance = ArrivalPhaseSearch.Clearance(burn, frame.KeepOuts);
-                return clearance >= 0.0 ? new TransferPlan(burn, accel, clearance, frame.Origin) : null;
+                return clearance >= 0.0 ? new TransferPlan(burn, accel, clearance, frame.Origin, targetOrbits[i % targetOrbits.Length]) : null;
             };
             Parallel.For(0, plans.Length, options, i => plans[i] = solve(i, GuidedBurnSolver.DefaultSteps));
 

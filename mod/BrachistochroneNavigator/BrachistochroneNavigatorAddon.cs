@@ -25,6 +25,7 @@ namespace BrachistochroneNavigator
         private void OnDestroy()
         {
             _window.Cancel();
+            _window.ReleaseThrottle();
             _window.DestroyGuidance();
             GameEvents.onGUIApplicationLauncherReady.Remove(AddButton);
             if (_button != null && ApplicationLauncher.Instance != null)
@@ -60,6 +61,13 @@ namespace BrachistochroneNavigator
 
         private void Update()
         {
+            PlanScenario scenario = PlanScenario.Instance;
+            if (scenario != null && scenario.Window == null && FlightGlobals.ready)
+            {
+                _window.Load(scenario.Loaded);
+                scenario.Window = _window;
+            }
+
             _window.Update();
         }
 

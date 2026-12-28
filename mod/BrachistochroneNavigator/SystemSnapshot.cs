@@ -24,11 +24,14 @@ namespace BrachistochroneNavigator
 
         public SystemBody this[CelestialBody body] => _bodies[body];
 
-        /// <summary>Position and velocity relative to the body orbited, in the frame all KSP orbits share.</summary>
+        /// <summary>
+        /// Position and velocity relative to the body orbited, in fixed axes. KSP gives them in axes that
+        /// turn with the ground while the ship is low, which would make a plan drift as it waits.
+        /// </summary>
         public static State StateOf(Orbit orbit, double time)
         {
-            Vector3d p = orbit.getRelativePositionAtUT(time);
-            Vector3d v = orbit.getOrbitalVelocityAtUT(time);
+            Vector3d p = Planetarium.Zup.LocalToWorld(orbit.getRelativePositionAtUT(time));
+            Vector3d v = Planetarium.Zup.LocalToWorld(orbit.getOrbitalVelocityAtUT(time));
             return new State(new Vec3(p.x, p.y, p.z), new Vec3(v.x, v.y, v.z));
         }
 
@@ -36,10 +39,15 @@ namespace BrachistochroneNavigator
         public static KeplerOrbit Copy(Orbit orbit, double time) =>
             new KeplerOrbit(StateOf(orbit, time), orbit.referenceBody.gravParameter, time);
 
-        /// <summary>World directions have y and z swapped compared with orbit coordinates.</summary>
-        public static Vec3 FromWorld(Vector3d world) => new Vec3(world.x, world.z, world.y);
+        /// <summary>World direction now, in fixed axes. World axes also have y and z swapped.</summary>
+        public static Vec3 FromWorld(Vector3d world)
+        {
+            Vector3d v = Planetarium.Zup.LocalToWorld(world.xzy);
+            return new Vec3(v.x, v.y, v.z);
+        }
 
-        public static Vector3d ToWorld(Vec3 direction) => new Vector3d(direction.X, direction.Z, direction.Y);
+        public static Vector3d ToWorld(Vec3 direction) =>
+            Planetarium.Zup.WorldToLocal(new Vector3d(direction.X, direction.Y, direction.Z)).xzy;
 
         private SystemBody Add(CelestialBody body, double time)
         {

@@ -58,7 +58,7 @@ namespace BrachistochroneSolver
                 var times = new double[steps + 1];
                 var path = new Vec3[steps + 1];
                 var costates = new Vec3[steps + 1];
-                State end = Fly(start, startTime, bodies, accel, burn, times, path, costates);
+                State end = Fly(start, startTime, bodies, accel, burn.C, burn.D, burn.TotalTime, times, path, costates);
                 Vec3 missR = end.Position - target.PositionAt(arrival);
                 Vec3 missV = end.Velocity - target.VelocityAt(arrival);
 
@@ -80,28 +80,107 @@ namespace BrachistochroneSolver
         }
 
         /// <summary>
+        /// Burn for the last part of a trip, after the flip. The thrust vector is C − D·t itself, so its
+        /// strength is free: it comes out equal at both ends and nearly steady between. At fixed strength,
+        /// the only way to correct the braking distance would be to flip the ship again.
+        /// </summary>
+        /// <param name="timeLeft">First guess at the burn time (s).</param>
+        public static NBodyBurn SolveBraking(
+            State start,
+            double startTime,
+            ITrajectory target,
+            IReadOnlyList<GravitySource> bodies,
+            double timeLeft,
+            double positionTolerance = 10.0,
+            double velocityTolerance = 0.01,
+            int steps = DefaultSteps)
+        {
+            var aim = new OffsetTrajectory(target);
+            var correction = new BroydenStep(Math.Min(CoastTime, timeLeft));
+            NBodyBurn best = null;
+            double bestScore = double.PositiveInfinity;
+            for (int i = 1; i <= MaxIterations; i++)
+            {
+                double time = BrakingTime(start, startTime, aim, timeLeft);
+                if (!(time > 0.0)) break;
+
+                Vec3 deltaV = aim.VelocityAt(startTime + time) - start.Velocity;
+                Vec3 deltaR = aim.PositionAt(startTime + time) - start.Position - time * start.Velocity;
+                Vec3 d = (6.0 / (time * time * time)) * (2.0 * deltaR - time * deltaV);
+                Vec3 c = deltaV / time + (0.5 * time) * d;
+
+                var times = new double[steps + 1];
+                var path = new Vec3[steps + 1];
+                var costates = new Vec3[steps + 1];
+                State end = Fly(start, startTime, bodies, 0.0, c, d, time, times, path, costates);
+                Vec3 missR = end.Position - target.PositionAt(startTime + time);
+                Vec3 missV = end.Velocity - target.VelocityAt(startTime + time);
+                double score = Math.Max(missR.Length / positionTolerance, missV.Length / velocityTolerance);
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    best = new NBodyBurn(score <= 1.0, time, d, c, startTime, times, path, costates, i, missR.Length, missV.Length);
+                }
+
+                if (score <= 1.0) break;
+                correction.Next(missR, missV, out Vec3 moveR, out Vec3 moveV);
+                aim.Move(moveR, moveV);
+            }
+
+            return best;
+        }
+
+        /// <summary>Burn time that makes the thrust as strong at the end as at the start, by the secant method.</summary>
+        private static double BrakingTime(State start, double startTime, ITrajectory target, double guess)
+        {
+            Func<double, double> difference = time =>
+            {
+                Vec3 deltaV = target.VelocityAt(startTime + time) - start.Velocity;
+                Vec3 deltaR = target.PositionAt(startTime + time) - start.Position - time * start.Velocity;
+                return Vec3.Dot(time * deltaV - 2.0 * deltaR, deltaV);
+            };
+
+            double t0 = guess;
+            double t1 = 1.01 * guess;
+            double f0 = difference(t0);
+            double f1 = difference(t1);
+            for (int i = 0; i < 30 && f1 != f0; i++)
+            {
+                double next = t1 - f1 * (t1 - t0) / (f1 - f0);
+                if (!(next > 0.3 * guess && next < 3.0 * guess)) return double.NaN;
+                t0 = t1;
+                f0 = f1;
+                t1 = next;
+                f1 = difference(t1);
+                if (Math.Abs(t1 - t0) < 1e-9 * guess) break;
+            }
+
+            return t1;
+        }
+
+        /// <summary>
         /// Flies the burn through gravity: thrust in closed form within each step, gravity by RK4. Steps are
         /// shortest at both ends, where the planets are.
         /// </summary>
         private static State Fly(
-            State start, double startTime, IReadOnlyList<GravitySource> bodies, double accel, Burn3D burn,
+            State start, double startTime, IReadOnlyList<GravitySource> bodies, double accel, Vec3 c, Vec3 d, double totalTime,
             double[] times, Vec3[] path, Vec3[] costates)
         {
             int steps = times.Length - 1;
             Vec3 r = start.Position;
             Vec3 v = start.Velocity;
             path[0] = r;
-            costates[0] = burn.C;
+            costates[0] = c;
             for (int i = 1; i <= steps; i++)
             {
                 double x = (double)i / steps;
                 double before = times[i - 1];
-                double after = burn.TotalTime * (x <= 0.5 ? 2.0 * x * x : 1.0 - 2.0 * (1.0 - x) * (1.0 - x));
+                double after = totalTime * (x <= 0.5 ? 2.0 * x * x : 1.0 - 2.0 * (1.0 - x) * (1.0 - x));
                 double h = after - before;
                 double t = startTime + before;
-                Vec3 costate = burn.C - before * burn.D;
-                ThrustArc.Integrate(costate, burn.D, accel, 0.5 * h, out Vec3 rHalf, out _);
-                ThrustArc.Integrate(costate, burn.D, accel, h, out Vec3 rFull, out Vec3 vFull);
+                Vec3 costate = c - before * d;
+                Thrust(costate, d, accel, 0.5 * h, out Vec3 rHalf, out _);
+                Thrust(costate, d, accel, h, out Vec3 rFull, out Vec3 vFull);
 
                 Vec3 k1 = Gravity(r, t, bodies);
                 Vec3 k2 = Gravity(r + rHalf + 0.5 * h * v, t + 0.5 * h, bodies);
@@ -112,10 +191,23 @@ namespace BrachistochroneSolver
 
                 times[i] = after;
                 path[i] = r;
-                costates[i] = burn.C - after * burn.D;
+                costates[i] = c - after * d;
             }
 
             return new State(r, v);
+        }
+
+        /// <summary>Thrust along C − D·t, of the given strength, or as strong as that vector is long when 0.</summary>
+        private static void Thrust(Vec3 c, Vec3 d, double accel, double time, out Vec3 deltaR, out Vec3 deltaV)
+        {
+            if (accel > 0.0)
+            {
+                ThrustArc.Integrate(c, d, accel, time, out deltaR, out deltaV);
+                return;
+            }
+
+            deltaV = time * c - (0.5 * time * time) * d;
+            deltaR = (0.5 * time * time) * c - (time * time * time / 6.0) * d;
         }
 
         private static Vec3 Gravity(Vec3 position, double time, IReadOnlyList<GravitySource> bodies)

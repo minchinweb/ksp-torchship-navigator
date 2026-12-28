@@ -1,0 +1,128 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using BrachistochroneSolver;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace BrachistochroneSolver.Tests
+{
+    /// <summary>Flies whole trips, planning again on the way as the planner window does.</summary>
+    [Collection("Arrival phase search")]
+    public class CorrectionTests
+    {
+        private const double OneG = 9.80665;
+        private const double StartTime = 5.0e6;
+        private static readonly int Threads = Math.Max(1, Environment.ProcessorCount / 2);
+
+        private readonly ITestOutputHelper _output;
+        private readonly Dictionary<string, SystemBody> _bodies = StockSystem.Create();
+
+        public CorrectionTests(ITestOutputHelper output)
+        {
+            _output = output;
+        }
+
+        // Push: how far off the plan the ship starts, as after a climb (m/s, and 50 m for each).
+        // Fuel: share of the ship's mass burned on the way. Turn: degrees per second. Delay: seconds to plan.
+        [Theory]
+        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 1.0, 0.0, 180.0, 0.0, 0.0)]
+        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 1.0, 0.2, 20.0, 1.0, 0.0)]
+        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 1.0, 0.2, 5.0, 3.0, 0.0)]
+        [InlineData("Kerbin", 7.0e5, "Laythe", 1.1e6, 0.3, 0.2, 20.0, 1.0, 0.0)]
+        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 1.5, 0.2, 20.0, 1.0, 200.0)]
+        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 10.0, 0.2, 20.0, 1.0, 0.0)]
+        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 50.0, 0.0, 180.0, 0.0, 0.0)]
+        [InlineData("Kerbin", 7.0e5, "Mun", 2.5e5, 50.0, 0.2, 20.0, 1.0, 0.0)]
+        [InlineData("Mun", 3.0e5, "Minmus", 1.0e5, 1.0, 0.2, 20.0, 1.0, 0.0)]
+        [InlineData("Kerbin", 7.0e5, "Laythe", 1.1e6, 1.0, 0.2, 20.0, 1.0, 0.0)]
+        [InlineData("Kerbin", 7.0e5, "Laythe", 1.1e6, 150.0, 0.2, 20.0, 1.0, 0.0)]
+        public void CorrectedTrip_EndsInTheRequestedOrbit(string from, double startRadius, string to, double endRadius, double gees, double fuel, double turn, double delay, double push)
+        {
+            SystemBody shipBody = _bodies[from];
+            SystemBody target = _bodies[to];
+            var bodies = new List<SystemBody>(_bodies.Values);
+            double engines = gees * OneG;
+            double accel = TransferPlanner.ThrustShare * engines;
+            double turnTime = 180.0 / turn;
+            var orbit = new KeplerOrbit(StockSystem.Circular(shipBody.Mu, startRadius, 1.0), shipBody.Mu, StartTime);
+            TransferPlan plan = TransferPlanner.ToOrbit(orbit, shipBody, StartTime, orbit.Period, target, endRadius, bodies, accel, Threads);
+            double start = plan.Burn.StartTime;
+            double expected = plan.ArrivalTime;
+
+            var ship = new FlightSimulation(
+                bodies, shipBody, new State((1.0 + 50.0 * push / startRadius) * orbit.PositionAt(start), orbit.VelocityAt(start) + new Vec3(0.0, 0.0, push)), start, engines,
+                fuel > 0.0 ? -accel * plan.Burn.TotalTime / Math.Log(1.0 - fuel) : double.PositiveInfinity, turn * Math.PI / 180.0, plan.Burn.ThrustDirectionAt(0.0));
+
+            var clock = Stopwatch.StartNew();
+            int corrections = 0, failed = 0;
+            double planned = start;
+            double most = 0.0;
+            Action<double> fly = until =>
+            {
+                TransferPlan flown = plan;
+                ship.Burn(until, t => flown.DirectionAt(t, turnTime), flown.AccelAt);
+            };
+            while (true)
+            {
+                double next = Math.Max(ship.Time, planned + CorrectionSchedule.Interval(plan.ArrivalTime - ship.Time));
+                if (plan.ArrivalTime - next <= CorrectionSchedule.LastCorrection) break;
+
+                fly(next);
+                planned = ship.Time;
+                TransferPlan? better = TransferPlanner.Correct(
+                    plan, ship.State, ship.Body, ship.Time, target, plan.Arrival, bodies, accel, turnTime);
+                if (delay > 0.0) fly(ship.Time + delay);
+                corrections++;
+                if (better == null) failed++;
+                else plan = TransferPlan.FromText(better.ToText(), target.Mu)!; // As if saved and loaded each time.
+                if (plan.IsBraking) most = Math.Max(most, plan.AccelAt(ship.Time) / ship.FullAccel);
+            }
+
+            fly(plan.ArrivalTime);
+            double radius = ship.State.Position.Length;
+            double speed = ship.State.Velocity.Length;
+            _output.WriteLine($"trip {from}-{to} {gees} G fuel {fuel} turn {turn} delay {delay} push {push}: at {ship.Body.Name}, crashed {ship.Crashed}, radius error {radius - endRadius:F0} m, " +
+                $"speed error {speed - Math.Sqrt(target.Mu / endRadius):F2} m/s, radial {Vec3.Dot(ship.State.Position, ship.State.Velocity) / radius:F2} m/s, " +
+                $"late {ship.Time - expected:F1} s of {expected - start:F0}, {corrections} corrections, {failed} failed, braking up to {most:P0} throttle, {clock.Elapsed.TotalSeconds:F1} s");
+            Assert.False(ship.Crashed);
+            Assert.True(failed <= 0.05 * corrections, $"{failed} of {corrections} corrections failed"); // The ship then holds the last plan.
+            Assert.Equal(target, ship.Body);
+            Assert.InRange(radius, endRadius - 10.0, endRadius + 10.0);
+            Assert.InRange(speed, Math.Sqrt(target.Mu / endRadius) - 0.2, Math.Sqrt(target.Mu / endRadius) + 0.2);
+            Assert.InRange(Vec3.Dot(ship.State.Position, ship.State.Velocity) / radius, -0.2, 0.2);
+            Assert.True(ship.Time - expected < 0.02 * (expected - start), "arrives late");
+            Assert.True(most <= 1.0, "needs more than full thrust");
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("True 1 2 3")]
+        [InlineData("True 1 2 3 x 5 6 7 8 9 10 11 12 13 14 15 16 17 18")]
+        public void FromText_WhenDamaged_IsNull(string? text)
+        {
+            Assert.Null(TransferPlan.FromText(text!, 1.0e12));
+        }
+
+        [Fact]
+        public void FromText_RestoresThePlan()
+        {
+            SystemBody kerbin = _bodies["Kerbin"];
+            var orbit = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 7.0e5, 1.0), kerbin.Mu, StartTime);
+            TransferPlan plan = TransferPlanner.ToOrbit(
+                orbit, kerbin, StartTime, orbit.Period, _bodies["Mun"], 2.5e5, new List<SystemBody>(_bodies.Values), OneG, Threads);
+
+            TransferPlan copy = TransferPlan.FromText(plan.ToText(), _bodies["Mun"].Mu);
+
+            Assert.Equal(plan.ArrivalTime, copy.ArrivalTime);
+            Assert.Equal(plan.DeltaV, copy.DeltaV, 6);
+            Assert.Equal(plan.FlipTime!.Value, copy.FlipTime!.Value, 2);
+            for (double t = plan.Burn.StartTime; t < plan.ArrivalTime; t += 10.0)
+            {
+                Assert.True((plan.DirectionAt(t, 5.0) - copy.DirectionAt(t, 5.0)).Length < 1e-6);
+                Assert.True((plan.Arrival.PositionAt(t) - copy.Arrival.PositionAt(t)).Length < 1.0);
+            }
+        }
+    }
+}

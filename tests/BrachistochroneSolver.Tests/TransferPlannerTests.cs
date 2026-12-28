@@ -16,45 +16,11 @@ namespace BrachistochroneSolver.Tests
         private static readonly int Threads = Math.Max(1, Environment.ProcessorCount / 2);
 
         private readonly ITestOutputHelper _output;
-        private readonly Dictionary<string, SystemBody> _bodies = new Dictionary<string, SystemBody>();
+        private readonly Dictionary<string, SystemBody> _bodies = StockSystem.Create();
 
         public TransferPlannerTests(ITestOutputHelper output)
         {
             _output = output;
-
-            // KSP 1.12: μ, keep-out radius, semi-major axis, eccentricity, inclination and node (degrees).
-            Add("Sun", null, 1.1723328e18, 2.622e8, 0.0, 0.0, 0.0, 0.0);
-            Add("Kerbin", "Sun", 3.5316e12, 6.7e5, 13.59984e9, 0.0, 0.0, 0.0);
-            Add("Mun", "Kerbin", 6.5138398e10, 2.08e5, 1.2e7, 0.0, 0.0, 0.0);
-            Add("Minmus", "Kerbin", 1.7658e9, 6.6e4, 4.7e7, 0.0, 6.0, 78.0);
-            Add("Jool", "Sun", 2.82528e14, 6.2e6, 68.77356e9, 0.05, 1.304, 52.0);
-            Add("Laythe", "Jool", 1.962e12, 5.5e5, 2.7184e7, 0.0, 0.0, 0.0);
-        }
-
-        private void Add(string name, string parentName, double mu, double keepOut, double a, double e, double inclination, double node)
-        {
-            if (parentName == null)
-            {
-                _bodies[name] = new SystemBody(name, null, null, mu, keepOut);
-                return;
-            }
-
-            SystemBody parent = _bodies[parentName];
-            double i = inclination * Math.PI / 180.0;
-            double n = node * Math.PI / 180.0;
-            double r = a * (1.0 - e);
-            double speed = Math.Sqrt(parent.Mu * (1.0 + e) / r);
-            var position = new Vec3(r * Math.Cos(n), r * Math.Sin(n), 0.0);
-            var velocity = new Vec3(-speed * Math.Sin(n) * Math.Cos(i), speed * Math.Cos(n) * Math.Cos(i), speed * Math.Sin(i));
-            _bodies[name] = new SystemBody(name, parent, new KeplerOrbit(new State(position, velocity), parent.Mu, 0.0), mu, keepOut);
-        }
-
-        private static State Circular(double mu, double radius, double phase)
-        {
-            double speed = Math.Sqrt(mu / radius);
-            return new State(
-                new Vec3(radius * Math.Cos(phase), radius * Math.Sin(phase), 0.0),
-                new Vec3(-speed * Math.Sin(phase), speed * Math.Cos(phase), 0.0));
         }
 
         [Theory]
@@ -72,7 +38,7 @@ namespace BrachistochroneSolver.Tests
         {
             SystemBody shipBody = _bodies[from];
             SystemBody target = _bodies[to];
-            var ship = new KeplerOrbit(Circular(shipBody.Mu, startRadius, 1.0), shipBody.Mu, StartTime);
+            var ship = new KeplerOrbit(StockSystem.Circular(shipBody.Mu, startRadius, 1.0), shipBody.Mu, StartTime);
 
             var stopwatch = Stopwatch.StartNew();
             TransferPlan plan = TransferPlanner.ToOrbit(
@@ -101,8 +67,8 @@ namespace BrachistochroneSolver.Tests
         public void ToRendezvous_MeetsAStationInAnotherOrbit()
         {
             SystemBody kerbin = _bodies["Kerbin"];
-            var ship = new KeplerOrbit(Circular(kerbin.Mu, 7.5e5, 0.0), kerbin.Mu, StartTime);
-            var station = new KeplerOrbit(Circular(kerbin.Mu, 1.2e6, 1.0), kerbin.Mu, StartTime);
+            var ship = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 7.5e5, 0.0), kerbin.Mu, StartTime);
+            var station = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 1.2e6, 1.0), kerbin.Mu, StartTime);
 
             TransferPlan plan = TransferPlanner.ToRendezvous(
                 ship, kerbin, StartTime, ship.Period, kerbin, station, new List<SystemBody>(_bodies.Values), OneG, Threads);
@@ -165,7 +131,7 @@ namespace BrachistochroneSolver.Tests
         public void ToOrbit_StopsWhenCancelled()
         {
             SystemBody mun = _bodies["Mun"];
-            var ship = new KeplerOrbit(Circular(mun.Mu, 3.0e5, 1.0), mun.Mu, StartTime);
+            var ship = new KeplerOrbit(StockSystem.Circular(mun.Mu, 3.0e5, 1.0), mun.Mu, StartTime);
 
             Assert.ThrowsAny<OperationCanceledException>(() => TransferPlanner.ToOrbit(
                 ship, mun, StartTime, ship.Period, _bodies["Minmus"], 1.0e5,
@@ -178,8 +144,8 @@ namespace BrachistochroneSolver.Tests
             // 0.1 G cannot climb straight out of low Kerbin orbit. From high above Kerbin it can.
             SystemBody kerbin = _bodies["Kerbin"];
             var bodies = new List<SystemBody>(_bodies.Values);
-            var low = new KeplerOrbit(Circular(kerbin.Mu, 7.0e5, 1.0), kerbin.Mu, StartTime);
-            var high = new KeplerOrbit(Circular(kerbin.Mu, 2.0e7, 1.0), kerbin.Mu, StartTime);
+            var low = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 7.0e5, 1.0), kerbin.Mu, StartTime);
+            var high = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 2.0e7, 1.0), kerbin.Mu, StartTime);
 
             TransferPlan first = TransferPlanner.ToOrbit(
                 low, kerbin, StartTime, low.Period, _bodies["Laythe"], 1.1e6, bodies, 0.1 * OneG, Threads);

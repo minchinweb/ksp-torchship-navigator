@@ -1,6 +1,6 @@
 # Status: brachistochrone burns in KSP
 
-Last updated: with the flip alarms, on `master`. New here? Start with [HANDOFF.md](HANDOFF.md).
+Last updated: with simulated corrections and saved plans, on `master`. New here? Start with [HANDOFF.md](HANDOFF.md).
 
 ## Summary
 
@@ -25,7 +25,7 @@ Last updated: with the flip alarms, on `master`. New here? Start with [HANDOFF.m
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 75 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 91 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -59,21 +59,37 @@ A ship that is always thrusting can correct on the way, so a good direction now 
 
 Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), [survey of low-thrust methods](https://www.mdpi.com/2226-4310/8/3/88).
 
+## Corrections during the burn
+
+`CorrectionTests` flies whole trips in `FlightSimulation`, with things the planner does not know: gravity from one body at a time as in KSP, 20% of the mass burned, a limited turn rate, and a delay while planning. All eleven trips, 0.3 to 150 G, end within about 1 m and 0.1 m/s.
+
+The first version failed badly. Each correction searched again, so the arrival point kept jumping and the ship hovered near the Mun for hours. What works:
+
+- **Keep the arrival point.** `TransferPlanner.Correct` solves one burn to `TransferPlan.Arrival`, in a few ms.
+- **Vary the thrust after the flip.** `GuidedBurnSolver.SolveBraking` makes direction and strength both free. At fixed strength, the only way to fix a braking distance is to flip again.
+- **Keep thrust in reserve.** Plans use 95% of full thrust (`TransferPlanner.ThrustShare`), which costs about 2.5% in time.
+- **Follow the planned thrust.** At full throttle all the way, the simulated ship crashed. The mod's "Hold the planned thrust" does this. It never starts a burn, and cuts the engines on arrival.
+- **Start the flip early**, by half the time the ship takes to turn.
+- **When a correction fails, hold the last plan.** At 0.3 G about 3% fail, without harm.
+
+## Saving
+
+`PlanScenario` puts the settings, the plan and the real target in the save file. Only one plan is kept, for one ship. Plans are in KSP's fixed axes (`Planetarium.Zup`), because its working axes turn with the ground when the ship is low.
+
 ## Known shortcuts in the shipped path
 
 - **Weak thrust from low orbit gives a rough plan.** At 0.1 G the ship has to spiral out, which one smooth burn cannot do. The window says how far it misses. Whether corrections alone get it there has not been simulated.
 - **Gravity differs a little from KSP.** The planner lets the bodies on the way pull all the time. KSP switches between them at spheres of influence. Corrections should absorb this.
 - **Arrival orbits** are circular, in the plane and direction of the target's own orbit.
 - **Vessel targets** are met exactly, at zero relative speed. There is no stand-off distance.
-- Acceleration is what the user types. The window shows the engines' vacuum figure and can copy it in, but the plan holds it constant while the real figure rises as fuel burns.
-- **Climb from the ground is a guide, not a simulation.** The plan starts 1 km above the air (or terrain), at the turning speed of the launch site. `Ascent.Direction` points straight up at liftoff and tips toward the plan, 45° at a quarter of the height. Drag, heating and low sea-level thrust are not modelled. Corrections every 5 s take over on the way up.
+- Acceleration is what the user types. The window shows the engines' vacuum figure and can copy it in. Holding the planned thrust makes up for the rise as fuel burns.
+- **Climb from the ground is a guide, not a simulation.** The plan starts 1 km above the air (or terrain), at the turning speed of the launch site. `Ascent.Direction` points straight up at liftoff and tips toward the plan, 45° at a quarter of the height. Drag, heating and low sea-level thrust are not modelled. Corrections every 5 s, by full search, take over on the way up. This part is not simulated.
 - Create nodes and Execute are placeholders. The user steers by the pitch and heading in the window, or lets SAS do it (next point).
-- **The burn direction is KSP's target.** `BurnTarget` is a stand-in target 1,000 km away along the burn, so the pink target marker shows it and SAS in Target mode follows it. The window remembers the real target and puts it back on arrival or when the box is unticked. Meanwhile KSP shows no approach markers for the real target, and a save made then loses it. `MapMarkers` draws the burn direction and the real target on the map instead.
+- **The burn direction is KSP's target.** `BurnTarget` is a stand-in target 1,000 km away along the burn, so the pink target marker shows it and SAS in Target mode follows it. The window remembers the real target and puts it back on arrival or when the box is unticked. Meanwhile KSP shows no approach markers for the real target. `MapMarkers` draws the burn direction and the real target on the map instead.
 - `BurnTarget` must report the ship's own orbit. KSP drops a target without an orbit driver while the ship orbits the Sun.
 - **Flip alarms.** `FlipAlarms` sets one alarm per ship, a chosen time before the middle of the flip, in the stock alarm clock, Kerbal Alarm Clock, or both. Corrections move it. An alarm the user deletes stays deleted until the next press of Plan. Kerbal Alarm Clock is reached by reflection, written from its published source and never run against it.
 - **No maneuver node for the flip.** A node is a sudden change of speed followed by coasting. The engines never stop here, so a node would draw a wrong orbit and count the wrong Δv.
-- The plan assumes the ship can flip instantly.
-- The mod has not been run in KSP. Launching KSP needs the user's go-ahead. To check there: solve time on KSP's older runtime, `pqsController.radiusMax` as the terrain height, the shared orbit frame, and that SAS follows `BurnTarget`, also around the Sun, that the map markers line up, and both alarm clocks.
+- The mod has not been run in KSP. Launching KSP needs the user's go-ahead. To check there: solve time on KSP's older runtime, `pqsController.radiusMax` as the terrain height, the shared orbit frame, and that SAS follows `BurnTarget`, also around the Sun, that the map markers line up, both alarm clocks, holding the thrust, and a plan surviving a save and load.
 
 ## Milestones
 
@@ -84,7 +100,7 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 | 3-D gravity-free solver | Done |
 | Frames, moon-to-moon, landing profile | Done |
 | KSP glue and raw UI | Built, not run in game |
-| Re-planning during burn | Built in the planner window, not run in game or simulated |
+| Re-planning during burn | Done in simulation, not run in game |
 | N-body solver: stage one (Mun to Jool) | Done |
 | N-body solver: stage two (Jool to Laythe orbit) | Done |
 | Choose the arrival phase, avoiding collisions | Done |
@@ -125,6 +141,7 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 | `e75f1b9` | Burn direction as KSP's target, for SAS |
 | `0203d33` | Burn direction and destination on the map |
 | `2c661e5` | Handoff note |
-| (this commit) | Flip time and flip alarms |
+| `bf88e1a` | Flip time and flip alarms |
+| (this commit) | Corrections that work, flight simulation, saved plans |
 
 The first three commits do not carry the model attribution line; the user has not asked for them to be amended.
