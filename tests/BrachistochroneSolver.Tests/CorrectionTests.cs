@@ -124,6 +124,53 @@ namespace BrachistochroneSolver.Tests
             Assert.True(most <= 1.0, "needs more than full thrust");
         }
 
+        // Longitude: of the site, from the side that faces Kerbin (degrees).
+        [Theory]
+        [InlineData("Kerbin", 7.0e5, "Mun", 2.0e5, 138984.0, 0.0, 9.0)]
+        [InlineData("Kerbin", 7.0e5, "Mun", 2.0e5, 138984.0, 60.0, 9.0)]
+        [InlineData("Kerbin", 7.0e5, "Mun", 2.0e5, 138984.0, 0.0, 1.0)]
+        [InlineData("Mun", 3.0e5, "Kerbin", 6.0e5, 21549.4, 0.0, 9.0)]
+        [InlineData("Mun", 3.0e5, "Kerbin", 6.0e5, 21549.4, 60.0, 9.0)]
+        public void TripToALandingSite_EndsAtRestAboveIt(string from, double startRadius, string to, double radius, double day, double longitude, double gees)
+        {
+            SystemBody shipBody = _bodies[from];
+            SystemBody target = _bodies[to];
+            var bodies = new List<SystemBody>(_bodies.Values);
+            double engines = gees * OneG;
+            double accel = TransferPlanner.ThrustShare * engines;
+            var orbit = new KeplerOrbit(StockSystem.Circular(shipBody.Mu, startRadius, 1.0), shipBody.Mu, StartTime);
+            Vec3 facing = to == "Mun" ? -target.Orbit.PositionAt(StartTime) : shipBody.Orbit.PositionAt(StartTime);
+            double angle = Math.Atan2(facing.Y, facing.X) + longitude * Math.PI / 180.0;
+            double hover = target.KeepOutRadius + 1000.0;
+            ITrajectory site = Ascent.TurningPoint(
+                hover * new Vec3(Math.Cos(angle), Math.Sin(angle), 0.0), new Vec3(0.0, 0.0, 1.0), 2.0 * Math.PI / day, StartTime);
+
+            TransferPlan plan = TransferPlanner.ToRendezvous(orbit, shipBody, StartTime, orbit.Period, target, site, bodies, accel, Threads);
+            Assert.NotNull(plan);
+            Assert.False(plan.IsRough, $"misses by {plan.Burn.PositionError:F0} m");
+            var ship = new FlightSimulation(
+                bodies, shipBody, new State(orbit.PositionAt(plan.StartTime), orbit.VelocityAt(plan.StartTime)), plan.StartTime, engines,
+                double.PositiveInfinity, 20.0 * Math.PI / 180.0, plan.DirectionAt(plan.StartTime, 0.0));
+            double planned = ship.Time;
+            for (double next; !double.IsPositiveInfinity(next = plan.NextCorrection(planned));)
+            {
+                TransferPlan flown = plan;
+                ship.Burn(Math.Max(next, ship.Time), t => flown.DirectionAt(t, 9.0), (t, pointing) => flown.AccelAt(t, pointing, 9.0));
+                planned = ship.Time;
+                plan = TransferPlanner.Correct(plan, ship.State, ship.Body, ship.Time, target, site, bodies, accel, 9.0) ?? plan;
+            }
+
+            TransferPlan last = plan;
+            ship.Burn(plan.ArrivalTime, t => last.DirectionAt(t, 9.0), (t, pointing) => last.AccelAt(t, pointing, 9.0));
+            double miss = (ship.State.Position - site.PositionAt(ship.Time)).Length;
+            double speed = (ship.State.Velocity - site.VelocityAt(ship.Time)).Length;
+            _output.WriteLine($"site {from}-{to} {longitude}° {gees} G: miss {miss:F1} m, speed {speed:F2} m/s, clearance {plan.Clearance:F0} m, crashed {ship.Crashed}");
+            Assert.False(ship.Crashed);
+            Assert.Equal(target, ship.Body);
+            Assert.InRange(miss, 0.0, 10.0);
+            Assert.InRange(speed, 0.0, 0.5);
+        }
+
         [Fact]
         public void AccelAt_IsLowOnlyWhileTurningAtTheFlip()
         {
