@@ -120,10 +120,10 @@ namespace BrachistochroneSolver.Tests
             TransferPlan plan = TransferPlanner.ToOrbit(
                 ship, kerbin, StartTime, ship.Period, _bodies["Mun"], 2.5e5, new List<SystemBody>(_bodies.Values), 1.5 * OneG, Threads);
 
-            _output.WriteLine(plan == null ? "plan suborbital: none" : $"plan suborbital: wait {plan.Burn.StartTime - StartTime:F0} s");
-            for (double t = StartTime; plan != null && t <= plan.Burn.StartTime; t += 1.0)
+            _output.WriteLine(plan == null ? "plan suborbital: none" : $"plan suborbital: wait {plan.StartTime - StartTime:F0} s");
+            for (double t = StartTime; plan != null && t <= plan.StartTime; t += 1.0)
             {
-                Assert.True(ship.PositionAt(t).Length >= kerbin.KeepOutRadius, $"waits {plan.Burn.StartTime - StartTime} s, through the air");
+                Assert.True(ship.PositionAt(t).Length >= kerbin.KeepOutRadius, $"waits {plan.StartTime - StartTime} s, through the air");
             }
         }
 
@@ -139,9 +139,10 @@ namespace BrachistochroneSolver.Tests
         }
 
         [Fact]
-        public void ToOrbit_WithWeakThrustFromLowOrbit_GivesARoughPlanThatImprovesOnTheWay()
+        public void ToOrbit_WithWeakThrust_SpiralsOutAndIn()
         {
-            // 0.1 G cannot climb straight out of low Kerbin orbit. From high above Kerbin it can.
+            // 0.1 G cannot climb straight out of low Kerbin orbit. From high above Kerbin it can, but not straight
+            // down to low Laythe orbit.
             SystemBody kerbin = _bodies["Kerbin"];
             var bodies = new List<SystemBody>(_bodies.Values);
             var low = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 7.0e5, 1.0), kerbin.Mu, StartTime);
@@ -155,8 +156,12 @@ namespace BrachistochroneSolver.Tests
             Assert.NotNull(first);
             Assert.NotNull(later);
             _output.WriteLine($"plan 0.1 G: from low orbit misses by {first.Burn.PositionError:E1} m, from high orbit by {later.Burn.PositionError:E1} m");
-            Assert.True(first.Burn.PositionError < 1.0e9, $"rough plan misses by {first.Burn.PositionError} m");
-            Assert.True(later.Burn.PositionError < first.Burn.PositionError || !later.IsRough);
+            Assert.False(first.IsRough);
+            Assert.NotNull(first.Departure);
+            Assert.NotNull(first.Capture);
+            Assert.False(later.IsRough);
+            Assert.Null(later.Departure);
+            Assert.NotNull(later.Capture);
         }
 
         private static Vec3 PositionIn(SystemBody frame, SystemBody body, double time) =>

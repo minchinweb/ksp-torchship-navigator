@@ -91,9 +91,10 @@ namespace BrachistochroneNavigator
             if (!_keepCorrecting || !HasPlanFor(vessel) || !IsBurning(vessel)) return;
 
             double now = Planetarium.GetUniversalTime();
-            double left = _plan.ArrivalTime - now;
-            double interval = _planFromBelow ? CorrectionSchedule.MinInterval : CorrectionSchedule.Interval(left);
-            if ((_planFromBelow || now >= _plan.Burn.StartTime) && left > CorrectionSchedule.LastCorrection && now - _plannedAt >= interval && TargetName() == _planTarget)
+            double next = _planFromBelow
+                ? _plannedAt + CorrectionSchedule.MinInterval
+                : _plan.NextCorrection(Math.Max(_plannedAt, _plan.StartTime));
+            if (now >= next && now < _plan.ArrivalTime - CorrectionSchedule.LastCorrection && TargetName() == _planTarget)
             {
                 _plannedAt = now; // Also when it cannot start, so that it does not retry every frame.
                 if (_planFromBelow || _plan.IsRough) Plan(Start);
@@ -285,7 +286,7 @@ namespace BrachistochroneNavigator
             if (!_holdThrust || state.mainThrottle <= 0f || _planFromBelow || !HasPlanFor(_throttled)) return;
 
             double now = Planetarium.GetUniversalTime();
-            if (now < _plan.Burn.StartTime || now > _plan.ArrivalTime + CutTime) return;
+            if (now < _plan.StartTime || now > _plan.ArrivalTime + CutTime) return;
             if (now >= _plan.ArrivalTime)
             {
                 state.mainThrottle = 0f;
@@ -352,10 +353,20 @@ namespace BrachistochroneNavigator
                     ? "Set SAS to Target to follow the burn."
                     : "The target marker is not showing the burn.");
                 GUILayout.Label(string.Format("Throttle: {0:P0}", PlannedThrottle(FlightGlobals.ActiveVessel, now)));
-                GUILayout.Label(now < _plan.Burn.StartTime
-                    ? (_planFromBelow ? "Leave the air in: " : "Burn starts in: ") + FormatDuration(_plan.Burn.StartTime - now)
-                    : "Burn started: " + FormatDuration(now - _plan.Burn.StartTime) + " ago");
-                GUILayout.Label("Burn time: " + FormatDuration(_plan.Burn.TotalTime));
+                GUILayout.Label(now < _plan.StartTime
+                    ? (_planFromBelow ? "Leave the air in: " : "Burn starts in: ") + FormatDuration(_plan.StartTime - now)
+                    : "Burn started: " + FormatDuration(now - _plan.StartTime) + " ago");
+                GUILayout.Label("Burn time: " + FormatDuration(_plan.ArrivalTime - _plan.StartTime));
+                if (_plan.Departure != null && now < _plan.Burn.StartTime)
+                {
+                    GUILayout.Label("Spiral out for: " + FormatDuration(_plan.Departure.Duration));
+                }
+
+                if (_plan.Capture != null)
+                {
+                    GUILayout.Label("Spiral in for the last: " + FormatDuration(_plan.Capture.Duration));
+                }
+
                 if (_plan.FlipTime.HasValue && _plan.FlipTime.Value > now)
                 {
                     GUILayout.Label("Flip in: " + FormatDuration(_plan.FlipTime.Value - now));
@@ -730,21 +741,6 @@ namespace BrachistochroneNavigator
             if (double.IsNaN(seconds) || double.IsInfinity(seconds)) return "n/a";
             var span = TimeSpan.FromSeconds(Math.Max(0.0, seconds));
             return span.Days + "d " + span.Hours + "h " + span.Minutes + "m " + span.Seconds + "s";
-        }
-
-        /// <summary>A ship on an escape path, which only starts from one point.</summary>
-        private sealed class FixedState : ITrajectory
-        {
-            private readonly State _state;
-
-            public FixedState(State state)
-            {
-                _state = state;
-            }
-
-            public Vec3 PositionAt(double time) => _state.Position;
-
-            public Vec3 VelocityAt(double time) => _state.Velocity;
         }
     }
 }

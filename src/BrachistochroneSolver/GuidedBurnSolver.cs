@@ -31,6 +31,7 @@ namespace BrachistochroneSolver
         /// <param name="positionTolerance">Position miss to stop at (m).</param>
         /// <param name="velocityTolerance">Velocity miss to stop at (m/s).</param>
         /// <param name="steps">Integration steps.</param>
+        /// <param name="previous">Plan being corrected. Its path gives a first estimate of what gravity does.</param>
         public static NBodyBurn Solve(
             State start,
             double startTime,
@@ -39,7 +40,8 @@ namespace BrachistochroneSolver
             double accel,
             double positionTolerance = 10.0,
             double velocityTolerance = 0.01,
-            int steps = DefaultSteps)
+            int steps = DefaultSteps,
+            TransferPlan previous = null)
         {
             if (target == null) throw new ArgumentNullException(nameof(target));
             if (bodies == null) throw new ArgumentNullException(nameof(bodies));
@@ -47,6 +49,7 @@ namespace BrachistochroneSolver
 
             var aim = new OffsetTrajectory(target);
             var correction = new BroydenStep(CoastTime);
+            if (previous != null) aim.AllowForGravity(start, startTime, bodies, previous);
             NBodyBurn best = null;
             double bestScore = double.PositiveInfinity;
             for (int i = 1; i <= MaxIterations; i++)
@@ -85,6 +88,7 @@ namespace BrachistochroneSolver
         /// the only way to correct the braking distance would be to flip the ship again.
         /// </summary>
         /// <param name="timeLeft">First guess at the burn time (s).</param>
+        /// <param name="fixedTime">True to take exactly <paramref name="timeLeft"/>, letting the strength vary.</param>
         public static NBodyBurn SolveBraking(
             State start,
             double startTime,
@@ -93,15 +97,18 @@ namespace BrachistochroneSolver
             double timeLeft,
             double positionTolerance = 10.0,
             double velocityTolerance = 0.01,
-            int steps = DefaultSteps)
+            int steps = DefaultSteps,
+            bool fixedTime = false,
+            TransferPlan previous = null)
         {
             var aim = new OffsetTrajectory(target);
             var correction = new BroydenStep(Math.Min(CoastTime, timeLeft));
+            if (previous != null) aim.AllowForGravity(start, startTime, bodies, previous);
             NBodyBurn best = null;
             double bestScore = double.PositiveInfinity;
             for (int i = 1; i <= MaxIterations; i++)
             {
-                double time = BrakingTime(start, startTime, aim, timeLeft);
+                double time = fixedTime ? timeLeft : BrakingTime(start, startTime, aim, timeLeft);
                 if (!(time > 0.0)) break;
 
                 Vec3 deltaV = aim.VelocityAt(startTime + time) - start.Velocity;
@@ -324,6 +331,21 @@ namespace BrachistochroneSolver
             {
                 _position = _position + position;
                 _velocity = _velocity + velocity;
+            }
+
+            /// <summary>Moves the aim against the pull that gravity has on the rest of a plan's main burn.</summary>
+            public void AllowForGravity(State start, double startTime, IReadOnlyList<GravitySource> bodies, TransferPlan plan)
+            {
+                double left = plan.BurnEnd - startTime;
+                if (!(left > 0.0)) return;
+
+                double accel = plan.IsBraking ? 0.0 : plan.AccelAt(startTime);
+                Vec3 d = plan.Burn.D;
+                Vec3 c = plan.Burn.C - (startTime - plan.Burn.StartTime) * d;
+                var unused = new Vec3[DefaultSteps + 1];
+                State end = Fly(start, startTime, bodies, accel, c, d, left, new double[DefaultSteps + 1], unused, unused);
+                Thrust(c, d, accel, left, out Vec3 deltaR, out Vec3 deltaV);
+                Move(start.Position + left * start.Velocity + deltaR - end.Position, start.Velocity + deltaV - end.Velocity);
             }
 
             public Vec3 PositionAt(double time) => _target.PositionAt(time) + _position;

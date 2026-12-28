@@ -12,16 +12,35 @@ namespace BrachistochroneSolver
     {
         private readonly double _accel;
 
+        // Short burn that brings the ship back to the spiral it is on, or null.
+        private readonly NBodyBurn _tracking;
+
         /// <param name="accel">Thrust acceleration (m/s²), or 0 for a braking burn, which sets its own.</param>
         /// <param name="arrival">Path to arrive on, relative to the target body.</param>
-        public TransferPlan(NBodyBurn burn, double accel, double clearance, SystemBody frame, ITrajectory arrival)
+        /// <param name="departure">Spiral flown before the burn, or null.</param>
+        /// <param name="capture">Spiral flown after the burn, or null.</param>
+        public TransferPlan(
+            NBodyBurn burn, double accel, double clearance, SystemBody frame, ITrajectory arrival,
+            Spiral departure = null, Spiral capture = null)
+            : this(burn, accel, clearance, frame, arrival, departure, capture, null)
+        {
+        }
+
+        private TransferPlan(
+            NBodyBurn burn, double accel, double clearance, SystemBody frame, ITrajectory arrival,
+            Spiral departure, Spiral capture, NBodyBurn tracking)
         {
             _accel = accel;
             Burn = burn;
             Clearance = clearance;
             Frame = frame;
             Arrival = arrival;
-            DeltaV = AccelAt(burn.StartTime + 0.5 * burn.TotalTime) * burn.TotalTime;
+            Departure = departure;
+            Capture = capture;
+            _tracking = tracking;
+            DeltaV = BurnAccelAt(burn.StartTime + 0.5 * burn.TotalTime) * burn.TotalTime
+                + (departure != null ? departure.Accel * departure.Duration : 0.0)
+                + (capture != null ? capture.Accel * capture.Duration : 0.0);
         }
 
         public NBodyBurn Burn { get; }
@@ -32,7 +51,19 @@ namespace BrachistochroneSolver
         /// </summary>
         public bool IsRough => !Burn.Converged;
 
-        public double ArrivalTime => Burn.StartTime + Burn.TotalTime;
+        /// <summary>Spiral away from the first body before <see cref="Burn"/>, for weak engines. Usually null.</summary>
+        public Spiral Departure { get; }
+
+        /// <summary>Spiral down to the final orbit after <see cref="Burn"/>, for weak engines. Usually null.</summary>
+        public Spiral Capture { get; }
+
+        /// <summary>When the engines start.</summary>
+        public double StartTime => Burn.StartTime - (Departure != null ? Departure.Duration : 0.0);
+
+        /// <summary>When the main burn ends, and the last spiral starts if there is one.</summary>
+        public double BurnEnd => Burn.StartTime + Burn.TotalTime;
+
+        public double ArrivalTime => BurnEnd + (Capture != null ? Capture.Duration : 0.0);
 
         /// <summary>When the ship should be halfway through its flip, or null when no flip is left.</summary>
         public double? FlipTime => Burn.StartTime + Burn.FlipTime;
@@ -52,6 +83,14 @@ namespace BrachistochroneSolver
         /// <summary>Acceleration the engines should give at <paramref name="time"/> (m/s²).</summary>
         public double AccelAt(double time)
         {
+            double elapsed;
+            Spiral spiral = SpiralAt(time, out elapsed);
+            if (spiral == null) return BurnAccelAt(time);
+            return IsTracking(time) ? (_tracking.C - (time - _tracking.StartTime) * _tracking.D).Length : spiral.Accel;
+        }
+
+        private double BurnAccelAt(double time)
+        {
             if (!IsBraking) return _accel;
             double elapsed = Math.Max(0.0, Math.Min(Burn.TotalTime, time - Burn.StartTime));
             return (Burn.C - elapsed * Burn.D).Length;
@@ -64,18 +103,63 @@ namespace BrachistochroneSolver
         /// <param name="turnTime">Time the ship takes to turn around (s).</param>
         public Vec3 DirectionAt(double time, double turnTime)
         {
-            double elapsed = time - Burn.StartTime;
+            double elapsed;
+            Spiral spiral = SpiralAt(time, out elapsed);
+            if (spiral != null) return IsTracking(time) ? _tracking.ThrustDirectionAt(time - _tracking.StartTime) : spiral.DirectionAt(elapsed);
+
+            elapsed = time - Burn.StartTime;
             double? flip = Burn.FlipTime;
             bool turning = flip.HasValue && elapsed < flip.Value + 0.5 * turnTime && elapsed > flip.Value - 0.5 * turnTime;
             return Burn.ThrustDirectionAt(turning ? flip.Value + 0.5 * turnTime : elapsed);
         }
 
+        /// <summary>When to plan again after doing so at <paramref name="last"/>, or infinity for never.</summary>
+        public double NextCorrection(double last)
+        {
+            double elapsed;
+            Spiral spiral = SpiralAt(last, out elapsed);
+            double next = last + CorrectionSchedule.Interval((spiral == null ? BurnEnd : ArrivalTime) - last);
+            if (spiral != null) next = Math.Min(next, last + Math.Max(CorrectionSchedule.MinInterval, 0.25 * spiral.LookAhead(elapsed)));
+
+            // Always correct on going from one part to the next.
+            if (last < Burn.StartTime) return Math.Min(next, Burn.StartTime);
+            if (Capture != null && last < BurnEnd - StageSlack) return next > BurnEnd - CorrectionSchedule.LastCorrection ? BurnEnd : next;
+            return next < ArrivalTime - CorrectionSchedule.LastCorrection ? next : double.PositiveInfinity;
+        }
+
+        // Times this close to the end of a part count as the next part (s).
+        private const double StageSlack = 1e-3;
+
+        /// <summary>Spiral under way at <paramref name="time"/>, or null during the main burn.</summary>
+        internal Spiral SpiralAt(double time, out double elapsed)
+        {
+            bool leaving = Departure != null && time < Burn.StartTime - StageSlack;
+            bool arriving = Capture != null && time >= BurnEnd - StageSlack;
+            elapsed = leaving ? time - StartTime : time - BurnEnd;
+            return leaving ? Departure : arriving ? Capture : null;
+        }
+
+        internal TransferPlan WithTracking(NBodyBurn tracking) =>
+            new TransferPlan(Burn, _accel, Clearance, Frame, Arrival, Departure, Capture, tracking);
+
+        private bool IsTracking(double time) =>
+            _tracking != null && time >= _tracking.StartTime && time <= _tracking.StartTime + _tracking.TotalTime;
+
         /// <summary>Everything needed to steer by the plan and correct it, as one line for a save file.</summary>
         public string ToText()
         {
-            var arrival = new State(Arrival.PositionAt(ArrivalTime), Arrival.VelocityAt(ArrivalTime));
+            var arrival = new State(Arrival.PositionAt(BurnEnd), Arrival.VelocityAt(BurnEnd));
             var numbers = new List<double> { _accel, Clearance, Burn.StartTime, Burn.TotalTime, Burn.PositionError, Burn.VelocityError };
-            foreach (Vec3 v in new[] { Burn.C, Burn.D, arrival.Position, arrival.Velocity }) numbers.AddRange(new[] { v.X, v.Y, v.Z });
+            var vectors = new List<Vec3> { Burn.C, Burn.D, arrival.Position, arrival.Velocity };
+            foreach (Spiral spiral in new[] { Departure, Capture })
+            {
+                numbers.Add(spiral != null ? spiral.Mu : 0.0);
+                numbers.Add(spiral != null ? spiral.Accel : 0.0);
+                vectors.Add(spiral != null ? spiral.Orbit.Position : Vec3.Zero);
+                vectors.Add(spiral != null ? spiral.Orbit.Velocity : Vec3.Zero);
+            }
+
+            foreach (Vec3 v in vectors) numbers.AddRange(new[] { v.X, v.Y, v.Z });
             return Burn.Converged + " " + string.Join(" ", numbers.Select(n => n.ToString("R", CultureInfo.InvariantCulture)));
         }
 
@@ -88,9 +172,9 @@ namespace BrachistochroneSolver
         {
             string[] parts = (text ?? string.Empty).Split(' ');
             bool converged;
-            if (parts.Length != 19 || !bool.TryParse(parts[0], out converged)) return null;
+            if (parts.Length != 35 || !bool.TryParse(parts[0], out converged)) return null;
 
-            var n = new double[18];
+            var n = new double[34];
             for (int i = 0; i < n.Length; i++)
             {
                 if (!double.TryParse(parts[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out n[i])
@@ -99,12 +183,16 @@ namespace BrachistochroneSolver
 
             double total = n[3];
             if (!(total > 0.0)) return null;
-            var c = new Vec3(n[6], n[7], n[8]);
-            var d = new Vec3(n[9], n[10], n[11]);
+            Func<int, Vec3> vector = i => new Vec3(n[10 + 3 * i], n[11 + 3 * i], n[12 + 3 * i]);
+            Vec3 c = vector(0);
+            Vec3 d = vector(1);
             var burn = new NBodyBurn(
                 converged, total, d, c, n[2], new[] { 0.0, total }, new Vec3[0], new[] { c, c - total * d }, 0, n[4], n[5]);
-            var arrival = new State(new Vec3(n[12], n[13], n[14]), new Vec3(n[15], n[16], n[17]));
-            return new TransferPlan(burn, n[0], n[1], null, new KeplerOrbit(arrival, targetMu, n[2] + total));
+            Spiral departure = n[6] > 0.0 ? Spiral.Create(new State(vector(4), vector(5)), n[6], n[7], false) : null;
+            Spiral capture = n[8] > 0.0 ? Spiral.Create(new State(vector(6), vector(7)), n[8], n[9], true) : null;
+            var end = new State(vector(2), vector(3));
+            ITrajectory arrival = capture != null ? (ITrajectory)new FixedState(end) : new KeplerOrbit(end, targetMu, n[2] + total);
+            return new TransferPlan(burn, n[0], n[1], null, arrival, departure, capture);
         }
 
         /// <summary>Body at the origin of the frame the burn was solved in.</summary>
@@ -132,6 +220,10 @@ namespace BrachistochroneSolver
         private const int Departures = 12;
         private const int Arrivals = 12;
         private const int CoastChecks = 360;
+        private const int TrackingSteps = 100;
+
+        // Miss that a correction may leave, as a share of what the engines can still change.
+        private const double MissShare = 1e-6;
 
         // The search uses the default number of steps. Only the chosen burn is solved with this many.
         private const int FinalSteps = 4000;
@@ -180,7 +272,21 @@ namespace BrachistochroneSolver
                 orbits[i] = new CircularOrbit(Vec3.Zero, orbitRadius, rate, phase, axisX, axisY);
             }
 
-            return Search(ship, shipBody, earliestStart, maxWait, target, orbits, system, accel, maxThreads, cancel);
+            TransferPlan direct = Search(ship, shipBody, earliestStart, maxWait, target, orbits, null, system, accel, maxThreads, cancel);
+            if (direct != null && !direct.IsRough) return direct;
+
+            // Too weak to go straight there: spiral out first, spiral in at the end, or both.
+            var captures = new Spiral[Arrivals];
+            for (int i = 0; i < Arrivals; i++)
+            {
+                var end = new State(orbits[i].PositionAt(earliestStart), orbits[i].VelocityAt(earliestStart));
+                captures[i] = Spiral.Create(end, target.Mu, accel, true);
+                if (captures[i] != null) orbits[i] = new FixedState(captures[i].At(0.0));
+            }
+
+            TransferPlan staged = Search(ship, shipBody, earliestStart, maxWait, target, orbits, captures, system, accel, maxThreads, cancel);
+            bool better = staged != null && (direct == null || !staged.IsRough || staged.Burn.PositionError < direct.Burn.PositionError);
+            return better ? staged : direct;
         }
 
         /// <summary>Burn that meets an object on a fixed orbit, matching its position and velocity.</summary>
@@ -198,7 +304,7 @@ namespace BrachistochroneSolver
             int maxThreads,
             CancellationToken cancel = default(CancellationToken))
         {
-            return Search(ship, shipBody, earliestStart, maxWait, targetBody, new[] { targetOrbit }, system, accel, maxThreads, cancel);
+            return Search(ship, shipBody, earliestStart, maxWait, targetBody, new[] { targetOrbit }, null, system, accel, maxThreads, cancel);
         }
 
         /// <summary>
@@ -221,19 +327,40 @@ namespace BrachistochroneSolver
             double accel,
             double turnTime)
         {
+            double elapsed;
+            Spiral spiral = plan.SpiralAt(time, out elapsed);
+            if (spiral != null && shipBody.Mu != spiral.Mu) return null; // Not yet, or no longer, at the spiral's body.
+            if (spiral != null) return Track(plan, spiral, elapsed, ship, time);
+
             var frame = new PlanningFrame(shipBody, target, system);
             ITrajectory body = frame.TrajectoryOf(shipBody);
             var start = new State(ship.Position + body.PositionAt(time), ship.Velocity + body.VelocityAt(time));
             var goal = new ChainedTrajectory(frame.TrajectoryOf(target), arrival);
 
             bool braking = !plan.FlipTime.HasValue || time >= plan.FlipTime.Value - 0.5 * turnTime;
+            double left = plan.BurnEnd - time;
+
+            // Far out, small misses cost nothing to correct later.
+            double velocityTolerance = Math.Max(0.01, MissShare * accel * left);
+            double positionTolerance = Math.Max(10.0, MissShare * accel * left * left);
             NBodyBurn burn = braking
-                ? GuidedBurnSolver.SolveBraking(start, time, goal, frame.Gravity, plan.ArrivalTime - time)
-                : GuidedBurnSolver.Solve(start, time, goal, frame.Gravity, accel);
+                ? GuidedBurnSolver.SolveBraking(start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance, previous: plan)
+                : GuidedBurnSolver.Solve(start, time, goal, frame.Gravity, accel, positionTolerance, velocityTolerance, previous: plan);
             if (burn == null || !burn.Converged) return null;
 
             double clearance = ArrivalPhaseSearch.Clearance(burn, frame.KeepOuts);
-            return clearance >= 0.0 ? new TransferPlan(burn, braking ? 0.0 : accel, clearance, frame.Origin, arrival) : null;
+            return clearance >= 0.0 ? new TransferPlan(burn, braking ? 0.0 : accel, clearance, frame.Origin, arrival, null, plan.Capture) : null;
+        }
+
+        /// <summary>Steers back to a spiral, aiming at the point on it a little way ahead.</summary>
+        private static TransferPlan Track(TransferPlan plan, Spiral spiral, double elapsed, State ship, double time)
+        {
+            double ahead = Math.Min(spiral.LookAhead(elapsed), spiral.Duration - elapsed);
+            if (!(ahead > 0.0)) return null;
+            var gravity = new[] { new GravitySource(AtOrigin.Instance, spiral.Mu) };
+            NBodyBurn burn = GuidedBurnSolver.SolveBraking(
+                ship, time, new FixedState(spiral.At(elapsed + ahead)), gravity, ahead, steps: TrackingSteps, fixedTime: true);
+            return burn != null && burn.Converged ? plan.WithTracking(burn) : null;
         }
 
         private static TransferPlan Search(
@@ -243,27 +370,42 @@ namespace BrachistochroneSolver
             double maxWait,
             SystemBody targetBody,
             ITrajectory[] targetOrbits,
+            Spiral[] captures,
             IReadOnlyList<SystemBody> system,
             double accel,
             int maxThreads,
             CancellationToken cancel)
         {
             var frame = new PlanningFrame(shipBody, targetBody, system);
-            var shipInFrame = new ChainedTrajectory(frame.TrajectoryOf(shipBody), ship);
+            ITrajectory home = frame.TrajectoryOf(shipBody);
             maxWait = SafeWait(ship, earliestStart, maxWait, shipBody.KeepOutRadius);
             int departures = maxWait > 0.0 ? Departures : 1;
             var plans = new TransferPlan[departures * targetOrbits.Length];
             var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, maxThreads), CancellationToken = cancel };
+            var spirals = new Spiral[departures];
+            for (int i = 0; captures != null && i < departures; i++)
+            {
+                double leave = earliestStart + maxWait * i / departures;
+                spirals[i] = Spiral.Create(new State(ship.PositionAt(leave), ship.VelocityAt(leave)), shipBody.Mu, accel, false);
+            }
+
             Func<int, int, TransferPlan> solve = (i, steps) =>
             {
                 double startTime = earliestStart + maxWait * (i / targetOrbits.Length) / departures;
+                Spiral departure = spirals[i / targetOrbits.Length];
+                Spiral capture = captures != null ? captures[i % targetOrbits.Length] : null;
+                if (departure != null && departure.LowestRadius < shipBody.KeepOutRadius) return null;
+                if (capture != null && capture.LowestRadius < targetBody.KeepOutRadius) return null;
+                State from = departure != null ? departure.At(departure.Duration) : new State(ship.PositionAt(startTime), ship.VelocityAt(startTime));
+                if (departure != null) startTime += departure.Duration;
                 var target = new ChainedTrajectory(frame.TrajectoryOf(targetBody), targetOrbits[i % targetOrbits.Length]);
-                var start = new State(shipInFrame.PositionAt(startTime), shipInFrame.VelocityAt(startTime));
+                var start = new State(from.Position + home.PositionAt(startTime), from.Velocity + home.VelocityAt(startTime));
                 NBodyBurn burn = GuidedBurnSolver.Solve(start, startTime, target, frame.Gravity, accel, steps: steps);
                 if (burn.PositionSamples.Length == 0) return null;
 
                 double clearance = ArrivalPhaseSearch.Clearance(burn, frame.KeepOuts);
-                return clearance >= 0.0 ? new TransferPlan(burn, accel, clearance, frame.Origin, targetOrbits[i % targetOrbits.Length]) : null;
+                return clearance >= 0.0 ? new TransferPlan(burn, accel, clearance, frame.Origin, targetOrbits[i % targetOrbits.Length],
+                    departure, capture) : null;
             };
             Parallel.For(0, plans.Length, options, i => plans[i] = solve(i, GuidedBurnSolver.DefaultSteps));
 
@@ -345,5 +487,20 @@ namespace BrachistochroneSolver
 
             public Vec3 VelocityAt(double time) => Vec3.Zero;
         }
+    }
+
+    /// <summary>The same position and velocity at any time.</summary>
+    internal sealed class FixedState : ITrajectory
+    {
+        private readonly State _state;
+
+        public FixedState(State state)
+        {
+            _state = state;
+        }
+
+        public Vec3 PositionAt(double time) => _state.Position;
+
+        public Vec3 VelocityAt(double time) => _state.Velocity;
     }
 }

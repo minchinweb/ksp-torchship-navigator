@@ -6,7 +6,7 @@ Written 2026-12-27, for a new session that has only this repository. Read this f
 
 The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachistochrone") burns: thrust all the way, flip near the middle, arrive at matching speed.
 
-- **Solver** (`src/`, plain C#): works. All 91 tests passed in the last full run.
+- **Solver** (`src/`, plain C#): works. All 100 tests passed in the last full run.
 - **Mod** (`mod/`): builds with no warnings. **It has never been loaded in KSP.** Treat everything in `mod/` as unproven.
 - **Autopilot**: partly. SAS in Target mode should follow the burn, and the mod holds the planned thrust. The user starts the burn.
 
@@ -50,6 +50,7 @@ Without KSP's DLLs the mod cannot be compiled, so avoid editing `mod/` there. Th
 | `src/.../GuidedBurnSolver.cs` | The fast solver, 20 to 30 ms a burn. Used by the planner |
 | `src/.../NBodyBurnSolver.cs` | The slow, exact solver. Kept as the reference for quality |
 | `src/.../ThrustArc.cs` | Closed-form thrust. Needed because the flip can take less than one step |
+| `src/.../Spiral.cs` | Spirals out of and into orbit, for weak engines |
 | `src/.../Ascent.cs` | Pointing during the climb, and a launch site that turns with its planet |
 | `src/.../KeplerOrbit.cs`, `SystemBody.cs` | Thread-safe copies of KSP's orbits and bodies |
 | `mod/.../PlannerWindow.cs` | The window, background planning, corrections, guidance |
@@ -64,9 +65,9 @@ Without KSP's DLLs the mod cannot be compiled, so avoid editing `mod/` there. Th
 
 In this order. Each ends in a test.
 
-1. **Low thrust from low orbit.** At 0.1 G the plan misses by hundreds of km, because the ship must spiral out. Proposed: thrust along the direction of travel until nearly free of the planet, then use the planner, and the reverse on arrival. *Check:* 0.1 G from low Kerbin orbit reaches Laythe orbit in `FlightSimulation`.
-2. **Simulate the climb.** `FlightSimulation` starts above the air. Add drag and weak sea-level thrust, and follow `Ascent.Direction`. *Check:* a trip from the pad reaches the Mun.
-3. **Stand-off distance** for vessel targets, which plans now meet exactly. *Check:* never closer than the chosen distance.
+1. **Simulate the climb.** `FlightSimulation` starts above the air. Add drag and weak sea-level thrust, and follow `Ascent.Direction`. *Check:* a trip from the pad reaches the Mun.
+2. **Stand-off distance** for vessel targets, which plans now meet exactly. *Check:* never closer than the chosen distance.
+3. **Spirals to a vessel**, for weak engines. The spiral must end where the vessel is at that time. *Check:* a 0.1 G rendezvous in low Kerbin orbit from the Mun.
 
 Later, or with KSP: autopilot, planned path on the map, landing (`Landing.cs` exists, but the mod does not use it), search for the best departure day.
 

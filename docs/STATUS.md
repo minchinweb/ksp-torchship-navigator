@@ -1,6 +1,6 @@
 # Status: brachistochrone burns in KSP
 
-Last updated: with simulated corrections and saved plans, on `master`. New here? Start with [HANDOFF.md](HANDOFF.md).
+Last updated: with spirals for weak engines, on `master`. New here? Start with [HANDOFF.md](HANDOFF.md).
 
 ## Summary
 
@@ -8,7 +8,7 @@ Last updated: with simulated corrections and saved plans, on `master`. New here?
 - Mun to the Jool sphere-of-influence edge converges, and re-solving that leg from a perturbed state converges too.
 - Jool to Laythe's 600 km parking orbit converges as one continuous burn, about 8.6 to 8.8 hours, for the four orbit phases tested.
 - `ArrivalPhaseSearch` picks the fastest arrival point on the orbit whose path stays out of Jool, Laythe and their atmospheres. It takes about 4 s in a Release build on 12 threads.
-- `TransferPlanner` plans between any two orbits in a star system, from 0.3 to 150 G in the tests, in about 0.1 to 3 s on 6 threads. It uses `GuidedBurnSolver`, not the exact solver.
+- `TransferPlanner` plans between any two orbits in a star system, from 0.05 to 150 G in the tests, in about 0.1 to 3 s on 6 threads. It uses `GuidedBurnSolver`, not the exact solver.
 - The KSP mod uses `TransferPlanner` in the background and can keep correcting during a burn. It builds, but has not been run in game.
 
 ## What works (tests in `tests/BrachistochroneSolver.Tests`)
@@ -25,7 +25,7 @@ Last updated: with simulated corrections and saved plans, on `master`. New here?
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 91 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 100 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -61,7 +61,7 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 
 ## Corrections during the burn
 
-`CorrectionTests` flies whole trips in `FlightSimulation`, with things the planner does not know: gravity from one body at a time as in KSP, 20% of the mass burned, a limited turn rate, and a delay while planning. All eleven trips, 0.3 to 150 G, end within about 1 m and 0.1 m/s.
+`CorrectionTests` flies whole trips in `FlightSimulation`, with things the planner does not know: gravity from one body at a time as in KSP, 20% of the mass burned, a limited turn rate, and a delay while planning. All fifteen trips, 0.05 to 150 G, end within about 1 m and 0.1 m/s.
 
 The first version failed badly. Each correction searched again, so the arrival point kept jumping and the ship hovered near the Mun for hours. What works:
 
@@ -70,7 +70,8 @@ The first version failed badly. Each correction searched again, so the arrival p
 - **Keep thrust in reserve.** Plans use 95% of full thrust (`TransferPlanner.ThrustShare`), which costs about 2.5% in time.
 - **Follow the planned thrust.** At full throttle all the way, the simulated ship crashed. The mod's "Hold the planned thrust" does this. It never starts a burn, and cuts the engines on arrival.
 - **Start the flip early**, by half the time the ship takes to turn.
-- **When a correction fails, hold the last plan.** At 0.3 G about 3% fail, without harm.
+- **Start from the last plan's path.** It says roughly what gravity will do. Without it, weak engines often found no solution.
+- **When a correction fails, hold the last plan.** Up to 7% fail before the flip at 0.05 G, without harm: those trips still end on target.
 
 ## Saving
 
@@ -78,7 +79,8 @@ The first version failed badly. Each correction searched again, so the arrival p
 
 ## Known shortcuts in the shipped path
 
-- **Weak thrust from low orbit gives a rough plan.** At 0.1 G the ship has to spiral out, which one smooth burn cannot do. The window says how far it misses. Whether corrections alone get it there has not been simulated.
+- **Weak engines spiral.** When no direct burn works, `TransferPlanner` adds a `Spiral`: out along the direction of travel until thrust is twice gravity, and the same in reverse on arrival. Corrections keep the ship on it. Tested at 0.05 and 0.1 G. Weaker engines may need a spiral wider than the body's sphere of influence, which is not checked.
+- **No spirals to a vessel.** Meeting a ship in low orbit with a weak engine still gives a rough plan.
 - **Gravity differs a little from KSP.** The planner lets the bodies on the way pull all the time. KSP switches between them at spheres of influence. Corrections should absorb this.
 - **Arrival orbits** are circular, in the plane and direction of the target's own orbit.
 - **Vessel targets** are met exactly, at zero relative speed. There is no stand-off distance.
@@ -142,6 +144,7 @@ The first version failed badly. Each correction searched again, so the arrival p
 | `0203d33` | Burn direction and destination on the map |
 | `2c661e5` | Handoff note |
 | `bf88e1a` | Flip time and flip alarms |
-| (this commit) | Corrections that work, flight simulation, saved plans |
+| `b019ea8` | Corrections that work, flight simulation, saved plans |
+| (this commit) | Spirals for weak engines |
 
 The first three commits do not carry the model attribution line; the user has not asked for them to be amended.
