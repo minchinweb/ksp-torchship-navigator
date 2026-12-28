@@ -35,6 +35,10 @@ namespace BrachistochroneNavigator
         private const double WarpLead = 75.0;
         private const double QuietTime = 90.0;
 
+        // The rest of a trip may cost this many times what was planned, plus some room for a correction (m/s).
+        private const double MostGrowth = 1.5;
+        private const double CorrectionRoom = 150.0;
+
         // Before trying again when the rest of a trip could not be planned (s).
         private const double RetryTime = 60.0;
 
@@ -279,6 +283,9 @@ namespace BrachistochroneNavigator
                 () =>
                 {
                     CoastTrip found = CoastPlanner.Continue(ship, body, now, goal, accel);
+
+                    // Right at the edge of a sphere of influence the aim can go astray. Better keep the old plan.
+                    if (found != null && found.DeltaV > MostGrowth * rest.DeltaV + CorrectionRoom) found = null;
                     CoastTrip next = found ?? rest;
                     return new Result { Plan = next.Legs[0].Plan, Trip = next, System = system, Continued = true, Failed = found == null, Accel = accel };
                 },
