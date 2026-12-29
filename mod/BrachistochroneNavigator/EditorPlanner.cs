@@ -226,8 +226,8 @@ namespace BrachistochroneNavigator
             var system = new SystemSnapshot(now);
             SystemBody from = system[_from];
             SystemBody to = system[_to];
-            double startRadius = LowOrbit(from, _from);
-            double endRadius = LowOrbit(to, _to);
+            double startRadius = SystemSnapshot.LowOrbit(_from);
+            double endRadius = SystemSnapshot.LowOrbit(_to);
             bool ground = _fromGround && _from.hasSolidSurface;
             bool land = _land && _to.hasSolidSurface;
             bool back = _return;
@@ -243,7 +243,7 @@ namespace BrachistochroneNavigator
                 double used = 0.0;
 
                 // Each part with the stage that will be burning by then.
-                Func<double> accel = () => TransferPlanner.ThrustShare * AccelAfter(stages, used);
+                Func<double> accel = () => TransferPlanner.ThrustShare * Staging.AccelAfter(stages, used);
                 Action<TripPart, TripPart> add = (resting, burning) =>
                 {
                     lines.Add(new Line
@@ -290,23 +290,6 @@ namespace BrachistochroneNavigator
                 return lines;
             });
         }
-
-        /// <summary>Acceleration of the stage that burns after some Δv is used, or of the last one.</summary>
-        private static double AccelAfter(List<Stage> stages, double used)
-        {
-            double sum = 0.0;
-            foreach (Stage stage in stages)
-            {
-                sum += stage.DeltaV;
-                if (used < sum) return stage.Accel;
-            }
-
-            return stages[stages.Count - 1].Accel;
-        }
-
-        /// <summary>A round number of km, clear of the air and the mountains.</summary>
-        private static double LowOrbit(SystemBody body, CelestialBody real) =>
-            real.Radius + 1.0e4 * Math.Ceiling((body.KeepOutRadius - real.Radius + 1.0e4) / 1.0e4);
 
         private static Surface SurfaceOf(CelestialBody body) =>
             new Surface(body.Radius, body.rotates ? body.rotationPeriod : 0.0, SystemSnapshot.DensityOf(body));

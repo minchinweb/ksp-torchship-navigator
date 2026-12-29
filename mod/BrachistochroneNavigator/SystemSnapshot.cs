@@ -92,6 +92,10 @@ namespace BrachistochroneNavigator
             };
         }
 
+        /// <summary>Radius of a low orbit: a round number of km up, clear of the air and the mountains (m).</summary>
+        public static double LowOrbit(CelestialBody body) =>
+            body.Radius + 1.0e4 * Math.Ceiling((KeepOutRadius(body) - body.Radius + 1.0e4) / 1.0e4);
+
         /// <summary>Top of the atmosphere or of the highest terrain, whichever is higher.</summary>
         public static double KeepOutRadius(CelestialBody body)
         {

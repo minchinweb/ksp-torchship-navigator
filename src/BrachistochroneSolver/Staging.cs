@@ -44,5 +44,18 @@ namespace BrachistochroneSolver
 
             return weakest;
         }
+
+        /// <summary>Acceleration of the stage that burns after some Δv is used, or of the last one (m/s²).</summary>
+        public static double AccelAfter(IReadOnlyList<Stage> stages, double used)
+        {
+            double sum = 0.0;
+            foreach (Stage stage in stages)
+            {
+                sum += stage.DeltaV;
+                if (used < sum) return stage.Accel;
+            }
+
+            return stages[stages.Count - 1].Accel;
+        }
     }
 }

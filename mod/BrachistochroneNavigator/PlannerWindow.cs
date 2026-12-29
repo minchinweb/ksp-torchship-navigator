@@ -28,6 +28,7 @@ namespace BrachistochroneNavigator
         // The same when the fuel limits the thrust, because then it takes several tries (s).
         private const double LongStartDelay = 60.0;
 
+        private const int RestNever = 0;
         private const int RestIfShort = 1;
         private const int RestAlways = 2;
 
@@ -124,6 +125,17 @@ namespace BrachistochroneNavigator
         private CelestialBody _coastBody;
         private double _nextLook;
 
+        // A trip in steps: launch into orbit, coast to the destination's orbit, land. _plan is the step being
+        // flown. _stepBody is the body it ends at while more steps follow, and null on the last one. _site is
+        // set on the landing step only, and _wantedSite all along.
+        private bool _joined;
+        private CelestialBody _stepBody;
+        private LandingSite _wantedSite;
+        private string _steps;
+        private double _later;
+        private double _nextStepAt;
+        private Mode _taskMode;
+
         // The player opened the throttle on this trip. KSP closes it for time warp, so it is opened again for each
         // burn. Cutting the throttle by key ends that.
         private bool _armed;
@@ -133,6 +145,19 @@ namespace BrachistochroneNavigator
 
         private Task<Result> _task;
         private CancellationTokenSource _cancel;
+
+        /// <summary>Why <see cref="Start"/> is called.</summary>
+        private enum Mode
+        {
+            /// <summary>The user pressed Plan.</summary>
+            New,
+
+            /// <summary>The same trip again, from where the ship is.</summary>
+            Again,
+
+            /// <summary>The step of a joined trip that the ship is at.</summary>
+            Step,
+        }
 
         /// <summary>What the background work gives back.</summary>
         private sealed class Result
@@ -147,6 +172,11 @@ namespace BrachistochroneNavigator
             public string Reason;
             public double Needed;
             public double Available = double.PositiveInfinity;
+            public bool Joined;
+            public CelestialBody StepBody;
+            public LandingSite Site;
+            public string Steps;
+            public double Later;
         }
 
         public bool Visible { get; set; }
@@ -215,12 +245,23 @@ namespace BrachistochroneNavigator
 
             double now = Planetarium.GetUniversalTime();
             if (_armed && GameSettings.THROTTLE_CUTOFF.GetKeyDown()) _armed = false;
+            if (Waits) SlowWarp(now);
             if (_trip != null && FollowTrip(vessel, now)) return;
+
+            if (_stepBody != null && now > _plan.ArrivalTime + CutTime && PlanStands())
+            {
+                // Keep this plan until the next is there, so that SAS keeps its target.
+                if (now < _nextStepAt) return;
+                _nextStepAt = now + RetryTime;
+                _engage = _engage || IsGuiding();
+                Plan(() => Start(Destination(), _wantedSite, Mode.Step));
+                return;
+            }
 
             bool landed = IsDescending(now) && vessel.LandedOrSplashed;
             if (landed || (_site == null && now > _plan.ArrivalTime + CutTime))
             {
-                if (landed && _holdThrust) FlightInputHandler.state.mainThrottle = 0f;
+                if ((landed || Waits) && _holdThrust) FlightInputHandler.state.mainThrottle = 0f;
                 if (IsGuiding()) StopGuiding();
                 _status = landed
                     ? string.Format("Landed {0:F0} m from {1}.", _site.DistanceFrom(vessel), _site.Name)
@@ -229,11 +270,16 @@ namespace BrachistochroneNavigator
                 _picked = null;
                 _pickedSite = null;
                 _site = null;
+                _wantedSite = null;
                 _trip = null;
+                _joined = false;
+                _stepBody = null;
                 return;
             }
 
-            if (!_keepCorrecting || !IsBurning(vessel)) return;
+            // Time warp on the way up closes the throttle, but the burn into orbit must still be planned.
+            bool rising = _joined && _armed && _planFromBelow && !vessel.LandedOrSplashed;
+            if (!_keepCorrecting || !(IsBurning(vessel) || rising)) return;
 
             double next = _planFromBelow
                 ? _plannedAt + CorrectionSchedule.MinInterval
@@ -241,23 +287,31 @@ namespace BrachistochroneNavigator
             if (now >= next && now < _plan.ArrivalTime - CorrectionSchedule.LastCorrection && PlanStands())
             {
                 _plannedAt = now; // Also when it cannot start, so that it does not retry every frame.
-                if (_planFromBelow || _plan.IsRough) Plan(() => Start(Destination(), _site));
+                bool search = _planFromBelow || (_plan.IsRough && !(_joined && _trip != null));
+                if (search) Plan(() => Start(Destination(), _wantedSite, _joined ? Mode.Step : Mode.Again));
                 else Plan(StartCorrection);
             }
         }
 
-        /// <summary>
-        /// Between the burns of a trip with coasts: slows time warp before the next one, and plans the rest again
-        /// after a burn, on entering another sphere of influence and during a long coast. True when it did.
-        /// </summary>
-        private bool FollowTrip(Vessel vessel, double now)
+        /// <summary>The engines wait for each burn, and start by themselves once the throttle was opened.</summary>
+        private bool Waits => _trip != null || _joined;
+
+        /// <summary>Slows time warp before a burn.</summary>
+        private void SlowWarp(double now)
         {
             if (now < _plan.StartTime && TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRateIndex > 0)
             {
                 double left = _plan.StartTime - WarpLead - now;
                 if (left < 2.0 * TimeWarp.CurrentRate) TimeWarp.SetRate(left > 0.0 ? TimeWarp.CurrentRateIndex - 1 : 0, false);
             }
+        }
 
+        /// <summary>
+        /// Between the burns of a trip with coasts: plans the rest again after a burn, on entering another sphere
+        /// of influence and during a long coast. True when it did.
+        /// </summary>
+        private bool FollowTrip(Vessel vessel, double now)
+        {
             bool over = now > _plan.ArrivalTime + CutTime;
             if (over && _trip.Legs.Count == 1) return false;
             if (!over && now >= _plan.StartTime) _tripStarted = true;
@@ -350,7 +404,7 @@ namespace BrachistochroneNavigator
 
             Vector3d direction;
             double now = Planetarium.GetUniversalTime();
-            bool wanted = _guide && TryGetDirection(out direction) && (now < _plan.ArrivalTime || IsDescending(now) || _trip != null);
+            bool wanted = _guide && TryGetDirection(out direction) && (now < _plan.ArrivalTime || IsDescending(now) || Waits);
             if (!wanted)
             {
                 if (active) StopGuiding();
@@ -377,10 +431,10 @@ namespace BrachistochroneNavigator
 
             Vector3d? place = null;
             var body = Destination() as CelestialBody;
-            if (_site != null) place = _site.Position;
+            if (_wantedSite != null) place = _wantedSite.Position;
             else if (body != null) place = body.position;
             else if (_destinationVessel != null) place = _destinationVessel.GetWorldPos3D();
-            MapMarkers.Draw(FlightGlobals.ActiveVessel.GetWorldPos3D(), direction, place, Label(_planTarget, _site));
+            MapMarkers.Draw(FlightGlobals.ActiveVessel.GetWorldPos3D(), direction, place, Label(_planTarget, _wantedSite));
         }
 
         /// <summary>Gives the throttle back.</summary>
@@ -414,6 +468,11 @@ namespace BrachistochroneNavigator
             new ProtoTargetInfo(destination).Save(node.AddNode("DESTINATION"));
             if (_site != null) _site.Save(node.AddNode("SITE"));
             if (_trip != null) TripStore.Save(node, _trip, _tripStarted);
+            if (!_joined) return;
+            node.AddValue("steps", _steps);
+            node.AddValue("later", _later.ToString("R"));
+            if (_stepBody != null) node.AddValue("stepBody", _stepBody.bodyName);
+            if (_wantedSite != null) _wantedSite.Save(node.AddNode("WANTED"));
         }
 
         /// <summary>Reads what <see cref="Save"/> wrote. Call once the ships are loaded.</summary>
@@ -443,7 +502,9 @@ namespace BrachistochroneNavigator
             {
                 ITargetable destination = new ProtoTargetInfo(node.GetNode("DESTINATION")).FindTarget();
                 CelestialBody body = TargetBody(destination);
-                TransferPlan plan = body != null ? TransferPlan.FromText(node.GetValue("plan"), body.gravParameter) : null;
+                string stepName = node.GetValue("stepBody");
+                CelestialBody step = stepName != null ? FlightGlobals.Bodies.FirstOrDefault(b => b.bodyName == stepName) : null;
+                TransferPlan plan = body != null ? TransferPlan.FromText(node.GetValue("plan"), (step ?? body).gravParameter) : null;
                 if (plan == null)
                 {
                     _status = "Could not restore the saved plan. Press Plan again.";
@@ -461,9 +522,14 @@ namespace BrachistochroneNavigator
                 _trip = TripStore.Load(node, _tripSystem, out _tripStarted);
                 if (_trip != null) _plan = _trip.Legs[0].Plan;
                 _site = LandingSite.Load(node.GetNode("SITE"), body);
-                _pickedSite = _site;
+                _joined = node.HasValue("steps");
+                _steps = node.GetValue("steps");
+                node.TryGetValue("later", ref _later);
+                _stepBody = step;
+                _wantedSite = _site ?? LandingSite.Load(node.GetNode("WANTED"), body);
+                _pickedSite = _wantedSite;
                 Vessel ship = FlightGlobals.ActiveVessel;
-                if (destination is CelestialBody && ship != null && (_site != null || IsAround(ship, body))) _picked = body;
+                if (destination is CelestialBody && ship != null && (_wantedSite != null || IsAround(ship, body))) _picked = body;
                 _status = "Restored the saved plan.";
 
                 // The saved target was the stand-in, which KSP cannot restore.
@@ -522,11 +588,12 @@ namespace BrachistochroneNavigator
         private void HoldThrust(FlightCtrlState state)
         {
             if (!_holdThrust || !HasPlanFor(_throttled)) return;
-            if (_trip != null)
+            if (Waits)
             {
                 if (state.mainThrottle > 0f) _armed = true;
                 double time = Planetarium.GetUniversalTime();
-                if (_armed && state.mainThrottle <= 0f && time >= _plan.StartTime && time < _plan.ArrivalTime)
+                bool due = !_planFromBelow && time >= _plan.StartTime && (time < _plan.ArrivalTime || IsDescending(time));
+                if (_armed && state.mainThrottle <= 0f && due && !_throttled.LandedOrSplashed)
                 {
                     state.mainThrottle = 1f;
                     FlightInputHandler.state.mainThrottle = 1f;
@@ -549,8 +616,9 @@ namespace BrachistochroneNavigator
                 return;
             }
 
-            // On a trip with coasts the throttle can stay open: the engines wait for each burn.
-            if (_trip != null && (now < _plan.StartTime || (now >= _plan.ArrivalTime && _trip.Legs.Count > 1)))
+            // Here the throttle can stay open: the engines wait for each burn.
+            bool more = _stepBody != null || (_trip != null && _trip.Legs.Count > 1);
+            if (Waits && (now < _plan.StartTime || (now >= _plan.ArrivalTime && more)))
             {
                 state.mainThrottle = 0f;
                 return;
@@ -564,7 +632,7 @@ namespace BrachistochroneNavigator
                 return;
             }
 
-            state.mainThrottle = Mathf.Max(_trip != null ? 0.0001f : 0.01f, (float)PlannedThrottle(_throttled, now));
+            state.mainThrottle = Mathf.Max(Waits ? 0.0001f : 0.01f, (float)PlannedThrottle(_throttled, now));
         }
 
         /// <summary>Position and velocity relative to the body orbited, in fixed axes, also on the ground.</summary>
@@ -643,7 +711,7 @@ namespace BrachistochroneNavigator
                 {
                     _engage = true;
                     _newPlan = true;
-                    Plan(() => Start(Target(), TargetSite()));
+                    Plan(() => Start(Target(), TargetSite(), Mode.New));
                 }
             }
             else if (GUILayout.Button("Cancel"))
@@ -654,12 +722,12 @@ namespace BrachistochroneNavigator
             if (HasPlanFor(FlightGlobals.ActiveVessel))
             {
                 double now = Planetarium.GetUniversalTime();
-                GUILayout.Label("Plan for: " + Label(_planTarget, _site));
+                GUILayout.Label("Plan for: " + Label(_planTarget, _wantedSite));
                 DrawPointer();
                 GUILayout.Label(IsGuiding()
                     ? "Set SAS to Target to follow the burn."
                     : "The target marker is not showing the burn.");
-                if (_trip == null || now >= _plan.StartTime) GUILayout.Label(string.Format("Throttle: {0:P0}", PlannedThrottle(FlightGlobals.ActiveVessel, now)));
+                if (!Waits || _planFromBelow || now >= _plan.StartTime) GUILayout.Label(string.Format("Throttle: {0:P0}", PlannedThrottle(FlightGlobals.ActiveVessel, now)));
 
                 if (IsDescending(now))
                 {
@@ -694,15 +762,17 @@ namespace BrachistochroneNavigator
 
         private void DrawTrip(double now)
         {
+            if (_joined) GUILayout.Label("Steps: " + _steps);
             if (_trip != null)
             {
                 GUILayout.Label("Next burn: " + _trip.Legs[0].Name + (_trip.Legs.Count > 1 ? ", then " + _trip.Legs[1].Name.ToLower() : ", the last"));
-                if (now < _plan.StartTime)
-                {
-                    GUILayout.Label(_armed
-                        ? "Ready: the engines will start by themselves. Cut the throttle to stop that."
-                        : "Open the throttle once to let the engines start by themselves.");
-                }
+            }
+
+            if (Waits && !_planFromBelow && now < _plan.StartTime)
+            {
+                GUILayout.Label(_armed
+                    ? "Ready: the engines will start by themselves. Cut the throttle to stop that."
+                    : "Open the throttle once to let the engines start by themselves.");
             }
 
             // Not once burning: each correction is a new plan, which starts from there.
@@ -772,7 +842,7 @@ namespace BrachistochroneNavigator
             if (GUILayout.Button(">", GUILayout.Width(28f))) at = (at + 1) % bodies.Count;
             GUILayout.EndHorizontal();
             _shown = bodies[at];
-            if (!pick || (IsGuiding() && _site == null && ReferenceEquals(Destination(), _shown))) return;
+            if (!pick || (IsGuiding() && _wantedSite == null && ReferenceEquals(Destination(), _shown))) return;
             _picked = _shown;
             _pickedSite = null;
             FlightGlobals.fetch.SetVesselTarget(null, true);
@@ -899,7 +969,7 @@ namespace BrachistochroneNavigator
         /// <summary>Where to land on <see cref="Target"/>, or null.</summary>
         private LandingSite TargetSite()
         {
-            if (IsGuiding()) return _site;
+            if (IsGuiding()) return _wantedSite;
             return _pickedSite != null && ReferenceEquals(Target(), _pickedSite.Body) ? _pickedSite : null;
         }
 
@@ -960,7 +1030,7 @@ namespace BrachistochroneNavigator
         /// Copies what the solver needs from KSP and starts it in the background. Returns what is wrong, or
         /// null when it started.
         /// </summary>
-        private string Start(ITargetable target, LandingSite site)
+        private string Start(ITargetable target, LandingSite site, Mode mode)
         {
             Vessel vessel = FlightGlobals.ActiveVessel;
             if (vessel == null || target == null) return "Need an active vessel and a target.";
@@ -971,6 +1041,12 @@ namespace BrachistochroneNavigator
             CelestialBody home = vessel.orbit.referenceBody;
             Vector3d fromCentre = vessel.GetWorldPos3D() - home.position;
             bool below = vessel.LandedOrSplashed || fromCentre.magnitude < shipBody.KeepOutRadius;
+            bool same = HasPlanFor(vessel) && _planTarget == NameOf(target) && SameSite(site, _wantedSite);
+
+            // Above the air on the first step of a joined trip, the burn into orbit is still to come.
+            bool climbing = _joined && same && _stepBody == home && !(target is Vessel) && _trip == null && now < _plan.ArrivalTime;
+            if (climbing) mode = Mode.Step;
+            climbing = climbing || below;
 
             List<Stage> stages = Rocket.Stages(vessel);
             double strongest = stages.Count > 0 ? stages[0].Accel : 0.0;
@@ -1114,8 +1190,15 @@ namespace BrachistochroneNavigator
                 }
             }
 
-            int rest = _rest;
-            Func<Result> solve = () =>
+            Func<Result> step = null;
+            if (_rest != RestNever && mode != Mode.Again && body != null && body != home && (climbing || site != null))
+            {
+                step = StepTo(vessel, state, now, system, body, site, stages, typed, climbing, below, mode == Mode.Step);
+            }
+
+            int rest = mode == Mode.Step ? RestAlways : _rest;
+            string steps = _steps;
+            Func<Result> direct = () =>
             {
                 double accel;
                 if (coast != null && rest == RestAlways)
@@ -1147,14 +1230,42 @@ namespace BrachistochroneNavigator
                 return found;
             };
 
-            if (_plan != null && (_planVessel != vessel.id || _planTarget != NameOf(target) || !SameSite(site, _site)))
+            Func<Result> solve = () =>
             {
+                Result joined = null;
+                if (step != null && rest == RestAlways)
+                {
+                    joined = step();
+                    if (joined != null || mode == Mode.Step) return joined;
+                }
+
+                Result found = direct();
+                if (found != null)
+                {
+                    found.Site = site;
+                    found.Joined = mode == Mode.Step;
+                    found.Steps = steps;
+                }
+
+                if (step != null && rest == RestIfShort && (found == null || found.Needed > budget + landing)) joined = step();
+                return joined != null && (found == null || joined.Needed < found.Needed) ? joined : found;
+            };
+
+            if (_plan != null && !same)
+            {
+                // Nothing would hold an open throttle back any more.
+                if (Waits && _holdThrust) FlightInputHandler.state.mainThrottle = 0f;
                 _plan = null;
+                _trip = null;
+                _joined = false;
+                _stepBody = null;
+                _site = null;
                 UpdateAlarms(false);
             }
 
             _planTarget = NameOf(target);
-            _site = site;
+            _wantedSite = site;
+            _taskMode = mode;
             _destination = target;
             _destinationVessel = target.GetVessel();
             _planVessel = vessel.id;
@@ -1167,6 +1278,84 @@ namespace BrachistochroneNavigator
             return null;
         }
 
+        /// <summary>
+        /// The next step of a trip that stops in orbit on the way: a launch, or a coast to where the landing
+        /// starts. The work to do in the background, which gives the cost of all the steps left.
+        /// </summary>
+        private Func<Result> StepTo(
+            Vessel vessel, State state, double now, SystemSnapshot system, CelestialBody body, LandingSite site, List<Stage> stages, double typed,
+            bool climbing, bool below, bool started)
+        {
+            CelestialBody home = vessel.mainBody;
+            SystemBody from = system[home];
+            SystemBody to = system[body];
+            double altitude;
+            double end = double.TryParse(_altitudeText, out altitude) ? body.Radius + 1000.0 * altitude : 0.0;
+            if (!(end > to.KeepOutRadius + HandoverMargin && end < body.sphereOfInfluence)) end = SystemSnapshot.LowOrbit(body);
+            double park = SystemSnapshot.LowOrbit(home);
+            double fuel = stages.Count > 0 ? stages.Sum(s => s.DeltaV) : double.PositiveInfinity;
+            double fixedAccel = _autoThrust ? 0.0 : typed * StandardGravity;
+            Func<double, double> accelAfter = used => TransferPlanner.ThrustShare * (fixedAccel > 0.0 ? fixedAccel : Staging.AccelAfter(stages, used));
+            Surface ground = site != null ? new Surface(site.GroundRadius, 0.0, SystemSnapshot.DensityOf(body)) : null;
+            Func<double, double> landing = used => ground != null ? TripEstimate.Landing(to, ground, end, accelAfter(used)).DeltaV : 0.0;
+            string arrive = "coast to " + to.Name + (site != null ? ", land" : string.Empty);
+            string reason = _autoThrust ? "all the engines give" : "as typed";
+
+            if (climbing)
+            {
+                double most = TransferPlanner.ThrustShare * (fixedAccel > 0.0 ? fixedAccel : Staging.WeakestAccel(stages, home.Radius));
+                double known = started ? _later : double.NaN;
+                Climb climb = null;
+                if (below)
+                {
+                    Vector3d position = vessel.GetWorldPos3D();
+                    Vec3 spin = LandingSite.SpinRate(home, position) * SystemSnapshot.FromWorld(home.transform.up);
+                    double floor = Math.Min(from.KeepOutRadius - 1.0, home.Radius + Math.Max(0.0, vessel.PQSAltitude()));
+                    climb = new Climb(
+                        home.gravParameter, spin, floor, from.KeepOutRadius, from.KeepOutRadius + HandoverMargin, SystemSnapshot.DensityOf(home),
+                        Rocket.FullAcceleration(vessel, true));
+                }
+
+                return () =>
+                {
+                    Launch launch = climb != null ? climb.ToOrbit(state, now, from, park, most) : null;
+                    TransferPlan plan = climb != null ? launch?.Plan : TransferPlanner.Insert(state, now, from, park, most);
+                    if (plan == null) return null;
+                    double cost = launch != null ? launch.DeltaV : plan.DeltaV;
+                    double later = known;
+                    if (double.IsNaN(later))
+                    {
+                        later = TripEstimate.Coasting(from, park, to, end, plan.ArrivalTime, system.Bodies, accelAfter(cost)).DeltaV;
+                        later += landing(cost + later);
+                        if (double.IsNaN(later)) return null;
+                    }
+
+                    return new Result
+                    {
+                        Plan = plan, Launch = launch, Needed = cost + later, Later = later, Available = fuel, Accel = most, Reason = reason,
+                        Joined = true, StepBody = home, Steps = "launch into orbit, " + arrive,
+                    };
+                };
+            }
+
+            if (!(vessel.orbit.eccentricity < 1.0) || !(vessel.orbit.PeR > from.KeepOutRadius) || IsBurning(vessel)) return () => null;
+            KeplerOrbit orbit = SystemSnapshot.Copy(vessel.orbit, now);
+            double period = vessel.orbit.period;
+            double accel = TransferPlanner.ThrustShare * (fixedAccel > 0.0 ? fixedAccel : Staging.WeakestAccel(stages, (body.position - home.position).magnitude));
+            return () =>
+            {
+                CoastTrip trip = CoastPlanner.Plan(orbit, period, from, now + LongStartDelay, to, end, system.Bodies, accel);
+                if (trip == null) return null;
+                double later = landing(trip.DeltaV);
+                if (double.IsNaN(later)) return null;
+                return new Result
+                {
+                    Plan = trip.Legs[0].Plan, Trip = trip, System = system, Needed = trip.DeltaV + later, Later = later, Available = fuel, Accel = accel,
+                    Reason = reason, Joined = true, StepBody = site != null ? body : null, Steps = arrive,
+                };
+            };
+        }
+
         private static Result Wrap(TransferPlan plan) => plan != null ? new Result { Plan = plan, Needed = plan.DeltaV } : null;
 
         /// <summary>Starts correcting the current plan from where the ship is. Same results as <see cref="Start"/>.</summary>
@@ -1174,7 +1363,7 @@ namespace BrachistochroneNavigator
         {
             Vessel vessel = FlightGlobals.ActiveVessel;
             ITargetable target = Destination();
-            CelestialBody body = TargetBody(target);
+            CelestialBody body = _stepBody ?? TargetBody(target);
             if (body == null) return "The target is gone.";
 
             // Not more than planned, to keep to the fuel, nor than the engines give since the last staging.
@@ -1236,7 +1425,9 @@ namespace BrachistochroneNavigator
             else if (task.Result == null)
             {
                 // Keep the last plan: during a burn it is still the best guide there is.
-                _status = _correcting ? "Could not correct the plan. Holding the last one." : "Every path found hits a body. Try another orbit or more thrust.";
+                _status = _correcting ? "Could not correct the plan. Holding the last one."
+                    : _taskMode == Mode.Step ? "Could not plan the next step. Trying again soon."
+                    : "Every path found hits a body. Try another orbit or more thrust.";
             }
             else
             {
@@ -1248,7 +1439,12 @@ namespace BrachistochroneNavigator
                     if (!result.Continued)
                     {
                         _tripStarted = false;
-                        _armed = false;
+                        _armed = _armed && _taskMode == Mode.Step;
+                        _joined = result.Joined;
+                        _stepBody = result.StepBody;
+                        _site = result.Site;
+                        _steps = result.Steps;
+                        _later = result.Later;
                     }
 
                     _trip = result.Trip;
@@ -1276,12 +1472,12 @@ namespace BrachistochroneNavigator
                     : result.Failed ? "Could not work out the rest of the trip from here. Trying again soon. Do not warp far."
                     : _trip != null && _tripStarted ? "Coasting to the next burn."
                     : "Plan ready. Point at the target marker on the navball.";
-                if (!_correcting && _needed > _available && result.Launch != null && !ReferenceEquals(Destination(), FlightGlobals.ActiveVessel.mainBody))
+                if (!_correcting && _needed > _available && result.Launch != null && !_joined && !ReferenceEquals(Destination(), FlightGlobals.ActiveVessel.mainBody))
                 {
                     _status += " Launch into orbit first: from there the engines can rest on the way.";
                 }
 
-                UpdateAlarms(_newPlan || result.Continued);
+                UpdateAlarms(_newPlan || result.Continued || (_joined && !_correcting));
                 _newPlan = false;
             }
         }

@@ -16,5 +16,15 @@ namespace BrachistochroneSolver.Tests
         {
             Assert.Equal(expected, Staging.WeakestAccel(new[] { new Stage(accel1, deltaV1), new Stage(accel2, deltaV2) }, 1.0e7));
         }
+
+        [Theory]
+        [InlineData(0.0, 20.0)]
+        [InlineData(999.0, 20.0)]
+        [InlineData(1000.0, 5.0)]
+        [InlineData(9000.0, 5.0)] // Out of fuel: still the last stage.
+        public void AccelAfter_FindsTheStageThatBurns(double used, double expected)
+        {
+            Assert.Equal(expected, Staging.AccelAfter(new[] { new Stage(20.0, 1000.0), new Stage(5.0, 500.0) }, used));
+        }
     }
 }
