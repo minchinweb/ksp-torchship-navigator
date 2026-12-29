@@ -6,7 +6,7 @@ Written 2026-12-27, updated 2026-12-28 after the first flights in KSP. Read this
 
 The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachistochrone") burns: thrust all the way, flip near the middle, arrive at matching speed.
 
-- **Solver** (`src/`, plain C#): works. All 195 tests passed in the last full run.
+- **Solver** (`src/`, plain C#): works. All 205 tests passed in the last full run.
 - **Mod** (`mod/`): builds with no warnings and flies in KSP. See "Tested in KSP" below for what has and has not been checked there.
 - **Autopilot**: partly. SAS in Target mode follows the burn, and the mod sets the thrust, also in the climb, the flip and the landing. The user sets SAS to Target, and opens the throttle to start.
 
@@ -95,6 +95,7 @@ Later, or with KSP: autopilot, planned path on the map, search for the best depa
 | From there to the Mun with a coast, 7.5 h, no cheats | 100 km | 99.14 x 99.84 km, with 2.0 km/s left |
 | From there to the Mun's surface, no cheats | waypoint | 3 m away, with 0.2 km/s left |
 | Launch pad to the Mun's surface from one plan, Kerbal X, no cheats, 8.3 h | waypoint | 1 m away, with 0.24 km/s left |
+| Launch pad to Duna orbit, Kerbal X, no cheats, 227 days of waiting and 270 of coasting | 100 km | 99.61 x 100.81 km, with 1.37 km/s left |
 
 - Works: planning (under 5 s), SAS following the burn and the flip, throttling down in the flip, holding thrust, corrections, cutting the engine, map markers, both alarm clocks, a plan surviving a restart of KSP, the "Or orbit" buttons, corrections with the target marker unticked, picking a landing site in Waypoint Manager 2.8.1, climbing and landing.
 - The trips to and from the ground had the heat cheat on, because the engine overheats when it burns for 15 minutes. The climb alone was also flown without it, on a flat path, and nothing was lost. Landing on Kerbin was not.
@@ -110,7 +111,7 @@ The launch button in the pad dialog only took clicks near its upper left corner 
 
 ## Newest work (2026-12-28)
 
-Burn, coast, burn (`CoastPlanner`, `Conic`) and the trip planner in the VAB (`EditorPlanner`, `TripEstimate`) are built, tested (195 tests pass) and committed.
+Burn, coast, burn (`CoastPlanner`, `Conic`) and the trip planner in the VAB (`EditorPlanner`, `TripEstimate`) are built, tested (205 tests pass) and committed.
 
 - **VAB window: checked in KSP.** For a stock Kerbal X, a Mun landing and return: needs 7,325 m/s with the engines resting, has 6,757.
 - **Trips with coasts: flown in KSP.** Kerbal X, low Kerbin orbit to the Mun on its own fuel, with staging in the middle of the first burn: 99.14 x 99.84 km for 100 asked. The first attempt failed: KSP closed the throttle in time warp, staging left the burn 50 m/s short, and the correction after it failed without a word. All fixed, with tests.
@@ -118,7 +119,8 @@ Burn, coast, burn (`CoastPlanner`, `Conic`) and the trip planner in the VAB (`Ed
 - **Landing while already falling: flown in KSP.** The same Kerbal X, from Mun orbit, with the thrust limited to 0.23 G by its fuel: 3 m from the waypoint, planned at 1,859 m/s and used 1,803, with 224 left. The last 5 km took about 35 s.
 - **One plan from the pad to the Mun's surface: flown in KSP.** Plan pressed once, SAS set to Target once, throttle opened once, stages dropped by hand. Each step planned the next. The first estimate was 5,295 m/s, with the landing at its cheapest (about 760). The landing itself was planned at 1,876, because it uses what fuel is left to be quicker.
 - Saved in mid-coast, KSP restarted, loaded: the steps, the site and the opened throttle came back, and the landing step was planned as before. SAS must be set to Target again.
-- **Still to fly:** the same on Kerbin, and coasts between planets.
+- **Coasts between planets: flown in KSP.** The Kerbal X to Duna. Pressing Plan took a minute, now about 15 s. The planner waited 1,153 days to save some 40 m/s, now it takes the first good window. At 100,000x the mid-course correction was skipped each time, so the mod now leaves high warp before it plans one (that last fix has not been flown). Outside Duna's sphere of influence the rest of the trip could not be planned for the last days. Inside it could.
+- **Still to fly:** landing while already falling on Kerbin.
 - Small things seen: a burn that never rests starts as soon as the throttle opens, up to 30 s early, and time warp is only slowed before burns of trips with coasts.
 - Test save: `navtest`. Its quicksave is the Kerbal X landed on the Mun with 224 m/s. Copy `quicksave.sfs` over `persistent.sfs` to start there.
 - Driving KSP: mod toolbar buttons sometimes need a double-click, and buttons in the VAB a press of over a second.

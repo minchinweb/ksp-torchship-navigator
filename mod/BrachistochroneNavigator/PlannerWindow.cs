@@ -28,6 +28,9 @@ namespace BrachistochroneNavigator
         // The same when the fuel limits the thrust, because then it takes several tries (s).
         private const double LongStartDelay = 60.0;
 
+        // Fastest time warp to plan the rest of a trip in.
+        private const float MostWarpToPlan = 5f;
+
         private const int RestNever = 0;
         private const int RestIfShort = 1;
         private const int RestAlways = 2;
@@ -317,6 +320,13 @@ namespace BrachistochroneNavigator
             if (!over && now >= _plan.StartTime) _tripStarted = true;
             bool look = _tripStarted && now < _plan.StartTime - QuietTime && (vessel.mainBody != _coastBody || now >= _nextLook);
             if (!over && !look) return false;
+
+            // In high warp a correction would be over before it is planned.
+            if (TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRate > MostWarpToPlan)
+            {
+                TimeWarp.SetRate(0, true);
+                return true;
+            }
 
             // Once for each reason, also if it fails.
             _coastBody = vessel.mainBody;
