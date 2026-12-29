@@ -49,7 +49,8 @@ A bug in KSP, not in this mod. `UtilMath.ClampRadians` brings an angle into one 
 
 It happened in the same place twice, and not with the fix. Ways around it:
 
-- [KSPCommunityFixes](https://github.com/KSPModdingLibs/KSPCommunityFixes) can switch the maneuver tool off, in KSP's settings menu. It leaves the tool on unless told otherwise, and does not mend the loop. Not tried here.
+- [KSPCommunityFixes](https://github.com/KSPModdingLibs/KSPCommunityFixes) can switch the maneuver tool off, in KSP's settings menu. It leaves the tool on unless told otherwise, and does not mend the loop. That switch was not tried here.
+- A patch for KSPCommunityFixes that mends the loop, `ClampRadiansFreeze`, is ready on a branch of the same name in a local clone, not yet offered to them. With it off KSP hung at the border, and with it on the ship flew through.
 - [ProceduralGalaxies](https://github.com/KSPRehber/KSP-ProceduralGalaxies) mends the loop, but only as a part of that mod, which had no release on 2026-12-29.
 - `ClampFix` in `tests/FlightTest/FlightTest.cs` mends it for these tests. The mod does not have it.
 
