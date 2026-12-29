@@ -102,6 +102,17 @@ namespace TorchshipFlightTest
             else game = GamePersistence.LoadGame(Text("file", "quicksave"), folder, true, false);
             GamePersistence.UpdateScenarioModules(game);
             HighLogic.CurrentGame = game;
+            if (Text("kspedia", "False") == "True")
+            {
+                game.startScene = GameScenes.SPACECENTER;
+                game.Start();
+                while (HighLogic.LoadedScene != GameScenes.SPACECENTER) yield return null;
+                yield return new WaitForSecondsRealtime(6f);
+                yield return ReadPedia();
+                Finish("kspedia done");
+                yield break;
+            }
+
             if (_settings.HasValue("editor"))
             {
                 game.startScene = GameScenes.SPACECENTER;
@@ -464,6 +475,30 @@ namespace TorchshipFlightTest
             Picture("loaded");
             yield return new WaitForSecondsRealtime(3f);
             Finish("reloaded");
+        }
+
+        /// <summary>Opens KSPedia as its button does, then turns to pages by the same call as a click in its contents list.</summary>
+        private IEnumerator ReadPedia()
+        {
+            var spawner = FindObjectOfType<KSPAssets.KSPedia.KSPediaSpawner>();
+            typeof(KSPAssets.KSPedia.KSPediaSpawner).GetMethod("ShowKSPedia", Hidden).Invoke(spawner, new object[] { null });
+            yield return new WaitForSecondsRealtime(8f);
+            var pedia = (KSPAssets.KSPedia.KSPedia)KSPAssets.KSPedia.KSPediaController.Instance;
+            var slides = (Dictionary<string, GameObject>)typeof(KSPAssets.KSPedia.KSPediaController).GetField("loadedSlides", Hidden).GetValue(pedia);
+            var names = slides.Keys.Where(k => k.StartsWith(KSPediaPages.Prefix)).ToList();
+            string first = slides.Keys.First(k => !k.StartsWith(KSPediaPages.Prefix));
+            names.Insert(0, first);
+            names.Add(first);
+            for (int i = 0; i < names.Count; i++)
+            {
+                typeof(KSPAssets.KSPedia.KSPedia).GetMethod("ContentsShowScreen", Hidden).Invoke(pedia, new object[] { names[i] });
+                yield return new WaitForSecondsRealtime(1.5f);
+                var place = (RectTransform)slides[names[i]].transform;
+                Note(string.Format("{0}: title '{1}', size {2}, scale {3}, anchors {4} {5}, active {6}, next {7}", names[i], pedia.textTitle.text, place.sizeDelta, place.localScale.x,
+                    place.anchorMin, place.anchorMax, place.gameObject.activeSelf, pedia.buttonNext.interactable));
+                Picture("kspedia" + i);
+                yield return new WaitForSecondsRealtime(1f);
+            }
         }
 
         private static Vector3d Place(ITargetable target)

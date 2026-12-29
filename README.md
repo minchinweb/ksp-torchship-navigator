@@ -31,11 +31,13 @@ You also need an engine that can burn for hours: a torch drive from a parts mod.
 1. Get into orbit with a ship that has plenty of Δv, and SAS of level 3 (a pilot with three stars, or a probe core such as the RC-L01). Large reaction wheels help with the flip.
 2. Open the window with the toolbar button: two orbits joined by an orange line.
 3. Under **Or orbit**, step to the body you want and click its name. Or set a ship as KSP's target. Set the orbit altitude.
-4. Under **Engines may rest on the way**, choose whether the engines burn all the way.
+4. Tick **Show options**, and choose when the engines may rest on the way: *Never* for a torch drive, *Always* for an ordinary rocket.
 5. Press **Plan**. Check the arrival time, and that the fuel is enough.
 6. Turn SAS on and set it to **Target**. The target marker now shows where to point.
 7. When the nose is on the marker and it is time to start, open the throttle fully. The mod turns it down to what the plan needs.
 8. Use time warp. The mod cuts the engines on arrival.
+
+These steps are in the game too: open KSPedia, and find **Torchship Navigator** in its contents.
 
 In the VAB and SPH, the same button opens a planner that compares what a trip needs with what your ship has.
 
@@ -47,6 +49,7 @@ In the VAB and SPH, the same button opens a planner that compares what a trip ne
 - **Arrival orbits are circular**, in the plane of the target's own orbit.
 - **A ship is met exactly**, at no distance and no speed. Take over in time.
 - **For a moon of another planet, starting from the ground**, plan to its planet first.
+- **Landing a heavy ship** needs strong reaction wheels. A 1,500 t ship with six large ones turned too slowly, and hit the ground at 8 m/s.
 - **Watch the heat.** A strong engine in time warp can overheat the part next to it. Add radiators.
 - **Very far stars can freeze KSP.** A bug in KSP itself stops the game on arrival at a star about a light-year away. It happened at 1.5×10¹⁶ m and not at 2.6×10¹⁴ m or less. Details in [docs/INTERSTELLAR.md](docs/INTERSTELLAR.md).
 - **Not tested** with Principia.
@@ -56,6 +59,7 @@ In the VAB and SPH, the same button opens a planner that compares what a trip ne
 - Solver tests: `dotnet test tests/BrachistochroneSolver.Tests -c Release`
 - Mod: `dotnet build mod/TorchshipNavigator -c Release -p:KspDevCopy=<your KSP folder>`. This also copies the mod into that KSP. Without `KspDevCopy` it uses `KSP-dev-stock` in this folder.
 - Release zip, in `releases/`: add `-t:ReleaseZip`
+- KSPedia pages: `packaging/kspedia/draw.ps1`
 
 How it works, and what has been tested: [docs/HANDOFF.md](docs/HANDOFF.md).
 
