@@ -17,6 +17,9 @@ namespace BrachistochroneSolver.Tests
             ["Duna"] = 47921949.0,
             ["Jool"] = 2.4559852e9,
             ["Laythe"] = 3723645.8,
+            ["Grannus"] = 5.0e11,
+            ["Nodens"] = 2.6e7,
+            ["Belisama"] = 4.98e6,
         };
 
         public static Dictionary<string, SystemBody> Create()
@@ -38,6 +41,20 @@ namespace BrachistochroneSolver.Tests
         {
             Dictionary<string, SystemBody> bodies = Create();
             Add(bodies, "Duna", "Sun", 3.0136321e11, 3.7e5, 20.726155264e9, 0.051, 0.06, 135.5);
+            return bodies;
+        }
+
+        /// <summary>
+        /// The stock bodies, and another star with a planet and its moon: Grannus, Nodens and Belisama of the
+        /// Grannus Expansion Pack 1.2.8.
+        /// </summary>
+        /// <param name="farther">Moves the star this many times as far away. 7600 is a light-year.</param>
+        public static Dictionary<string, SystemBody> CreateWithGrannus(double farther = 1.0)
+        {
+            Dictionary<string, SystemBody> bodies = Create();
+            Add(bodies, "Grannus", "Sun", 6.3731e17, 3.047e7, 2.0e12 * farther, 0.4, 7.0, 130.0);
+            Add(bodies, "Nodens", "Grannus", 5.2858e12, 7.7e5, 2479975746.7868, 0.02, 10.0, 155.0);
+            Add(bodies, "Belisama", "Nodens", 1.6549e11, 2.58e5, 19921441.04, 0.025, 9.5, 135.0);
             return bodies;
         }
 

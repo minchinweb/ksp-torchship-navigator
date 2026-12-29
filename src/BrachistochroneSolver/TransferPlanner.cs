@@ -273,6 +273,15 @@ namespace BrachistochroneSolver
         // Miss that a correction may leave, as a share of what the engines can still change.
         private const double MissShare = 1e-6;
 
+        // Miss that a plan may leave (m), and the same as a share of the distance, up to TargetMissShare. Beyond a
+        // light-year, doubles hold no more digits than the last one.
+        private const double PlanMiss = 10.0;
+        private const double PlanMissShare = 1e-9;
+        private const double LeastMissShare = 1e-12;
+
+        // Most that a plan may miss by, as a share of the target's size.
+        private const double TargetMissShare = 0.01;
+
         // The search uses the default number of steps. Only the chosen burn is solved with this many.
         private const int FinalSteps = 4000;
 
@@ -447,6 +456,11 @@ namespace BrachistochroneSolver
         /// <param name="target">Body the arrival path belongs to.</param>
         /// <param name="arrival">Fresh path of a moving target, or that of <paramref name="plan"/>.</param>
         /// <param name="turnTime">Time the ship takes to turn around (s).</param>
+        /// <param name="anywhereOnOrbit">
+        /// True when <paramref name="arrival"/> is an orbit that may be joined at any point. Far out, the point then
+        /// stays in its place beside the target when the arrival time slips. If it went on around the target meanwhile,
+        /// each try of the solver would aim at another point, and the way there would in the end go through the target.
+        /// </param>
         public static TransferPlan Correct(
             TransferPlan plan,
             State ship,
@@ -456,8 +470,36 @@ namespace BrachistochroneSolver
             ITrajectory arrival,
             IReadOnlyList<SystemBody> system,
             double accel,
-            double turnTime)
+            double turnTime,
+            bool anywhereOnOrbit = false)
         {
+            bool blocked;
+            double left = plan.BurnEnd - time;
+            var end = new State(arrival.PositionAt(plan.BurnEnd), arrival.VelocityAt(plan.BurnEnd));
+            double period = 2.0 * Math.PI * end.Position.Length / end.Velocity.Length;
+            if (!anywhereOnOrbit || plan.KeepsTime || plan.Capture != null || !(left > period))
+            {
+                return CorrectTo(plan, ship, shipBody, time, target, arrival, null, system, accel, turnTime, out blocked);
+            }
+
+            // The planned point first, then the nearest ones on either side.
+            for (int i = 0; i <= Arrivals; i++)
+            {
+                double phase = plan.BurnEnd + period / (2 * Arrivals) * ((i + 1) / 2) * (i % 2 == 1 ? 1.0 : -1.0);
+                TransferPlan corrected = CorrectTo(plan, ship, shipBody, time, target, arrival, phase, system, accel, turnTime, out blocked);
+                if (corrected != null || !blocked) return corrected;
+            }
+
+            return null;
+        }
+
+        /// <param name="phase">When <paramref name="arrival"/> passes the point to arrive at, or null to meet it there on time.</param>
+        /// <param name="blocked">True when a body is in the way of the only burn found.</param>
+        private static TransferPlan CorrectTo(
+            TransferPlan plan, State ship, SystemBody shipBody, double time, SystemBody target, ITrajectory arrival,
+            double? phase, IReadOnlyList<SystemBody> system, double accel, double turnTime, out bool blocked)
+        {
+            blocked = false;
             double elapsed;
             Spiral spiral = plan.SpiralAt(time, out elapsed);
             if (spiral != null && shipBody.Mu != spiral.Mu) return null; // Not yet, or no longer, at the spiral's body.
@@ -466,14 +508,19 @@ namespace BrachistochroneSolver
             var frame = new PlanningFrame(shipBody, target, system);
             ITrajectory body = frame.TrajectoryOf(shipBody);
             var start = new State(ship.Position + body.PositionAt(time), ship.Velocity + body.VelocityAt(time));
-            var goal = new ChainedTrajectory(frame.TrajectoryOf(target), arrival);
+            ITrajectory place = phase.HasValue ? new FixedState(new State(arrival.PositionAt(phase.Value), arrival.VelocityAt(phase.Value))) : arrival;
+            var goal = new ChainedTrajectory(frame.TrajectoryOf(target), place);
 
             bool braking = plan.KeepsTime || !plan.FlipTime.HasValue || time >= plan.FlipTime.Value - 0.5 * turnTime;
             double left = plan.BurnEnd - time;
 
             // Far out, small misses cost nothing to correct later.
             double velocityTolerance = Math.Max(0.01, MissShare * accel * left);
-            double positionTolerance = Math.Max(10.0, MissShare * accel * left * left);
+            double positionTolerance = Math.Max(PlanMiss, MissShare * accel * left * left);
+
+            // But not so large that a path past the target seems to hit it, or the planets near it.
+            double most = MostMiss(target, (goal.PositionAt(time) - start.Position).Length);
+            positionTolerance = Math.Min(positionTolerance, Math.Max(PlanMiss, most));
             NBodyBurn burn = plan.KeepsTime ? JoinPath(start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance, accel)
                 : braking
                 ? GuidedBurnSolver.SolveBraking(start, time, goal, frame.Gravity, left, positionTolerance, velocityTolerance, previous: plan)
@@ -482,8 +529,15 @@ namespace BrachistochroneSolver
             if (burn == null || !burn.Converged) return null;
 
             double clearance = ArrivalPhaseSearch.Clearance(burn, frame.KeepOuts);
-            return clearance >= 0.0 ? new TransferPlan(burn, braking ? 0.0 : accel, clearance, frame.Origin, arrival, null, plan.Capture, plan.KeepsTime) : null;
+            blocked = !(clearance >= 0.0);
+            if (blocked) return null;
+            if (phase.HasValue) arrival = new ShiftedTrajectory(arrival, time + burn.TotalTime - phase.Value);
+            return new TransferPlan(burn, braking ? 0.0 : accel, clearance, frame.Origin, arrival, null, plan.Capture, plan.KeepsTime);
         }
+
+        /// <summary>Most that a path may miss by without seeming to hit the target when it does not (m).</summary>
+        private static double MostMiss(SystemBody target, double distance) =>
+            Math.Max(TargetMissShare * target.KeepOutRadius, LeastMissShare * distance);
 
         /// <summary>
         /// Burn that joins a path on time if the engines can, or else gets just its velocity as soon as they
@@ -548,7 +602,10 @@ namespace BrachistochroneSolver
                 if (departure != null) startTime += departure.Duration;
                 var target = new ChainedTrajectory(frame.TrajectoryOf(targetBody), targetOrbits[i % targetOrbits.Length]);
                 var start = new State(from.Position + home.PositionAt(startTime), from.Velocity + home.VelocityAt(startTime));
-                NBodyBurn burn = GuidedBurnSolver.Solve(start, startTime, target, frame.Gravity, accel, steps: steps);
+                double distance = (target.PositionAt(startTime) - start.Position).Length;
+                double tolerance = Math.Min(PlanMissShare * distance, MostMiss(targetBody, distance));
+                tolerance = Math.Max(PlanMiss, tolerance);
+                NBodyBurn burn = GuidedBurnSolver.Solve(start, startTime, target, frame.Gravity, accel, tolerance, steps: steps);
                 if (burn.PositionSamples.Length == 0) return null;
 
                 double clearance = ArrivalPhaseSearch.Clearance(burn, frame.KeepOuts);
@@ -589,6 +646,9 @@ namespace BrachistochroneSolver
         /// <summary>Bodies that matter for a transfer, placed relative to the nearest common parent.</summary>
         private sealed class PlanningFrame
         {
+            // One path for each body on the way, so that the solver can tell which ones hang together.
+            private readonly Dictionary<SystemBody, ITrajectory> _paths = new Dictionary<SystemBody, ITrajectory>();
+
             public PlanningFrame(SystemBody from, SystemBody to, IReadOnlyList<SystemBody> system)
             {
                 List<SystemBody> fromChain = Chain(from);
@@ -600,6 +660,7 @@ namespace BrachistochroneSolver
                     .Concat(toChain.TakeWhile(b => b != Origin))
                     .Concat(new[] { Origin })
                     .ToList();
+                foreach (SystemBody body in onTheWay.AsEnumerable().Reverse()) _paths[body] = PathOf(body);
                 Gravity = onTheWay.Select(b => new GravitySource(TrajectoryOf(b), b.Mu, b.KeepOutRadius)).ToList();
                 KeepOuts = onTheWay
                     .Union(system.Where(b => b.Parent != null && onTheWay.Contains(b.Parent)))
@@ -614,6 +675,12 @@ namespace BrachistochroneSolver
             public IReadOnlyList<KeepOut> KeepOuts { get; }
 
             public ITrajectory TrajectoryOf(SystemBody body)
+            {
+                ITrajectory path;
+                return _paths.TryGetValue(body, out path) ? path : PathOf(body);
+            }
+
+            private ITrajectory PathOf(SystemBody body)
             {
                 if (body == Origin) return AtOrigin.Instance;
                 return body.Parent == Origin ? body.Orbit : new ChainedTrajectory(TrajectoryOf(body.Parent), body.Orbit);
@@ -635,6 +702,25 @@ namespace BrachistochroneSolver
 
             public Vec3 VelocityAt(double time) => Vec3.Zero;
         }
+    }
+
+    /// <summary>A path flown later by a given time (s).</summary>
+    internal sealed class ShiftedTrajectory : ITrajectory
+    {
+        private readonly ITrajectory _path;
+        private readonly double _later;
+
+        public ShiftedTrajectory(ITrajectory path, double later)
+        {
+            // Not one around another: each correction may add a shift.
+            var shifted = path as ShiftedTrajectory;
+            _path = shifted != null ? shifted._path : path;
+            _later = later + (shifted != null ? shifted._later : 0.0);
+        }
+
+        public Vec3 PositionAt(double time) => _path.PositionAt(time - _later);
+
+        public Vec3 VelocityAt(double time) => _path.VelocityAt(time - _later);
     }
 
     /// <summary>The same position and velocity at any time.</summary>
