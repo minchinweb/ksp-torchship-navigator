@@ -80,6 +80,7 @@ namespace BrachistochroneNavigator
         private void FixedUpdate()
         {
             _window.UpdateGuidance();
+            _window.HoldInWarp();
         }
 
         private void LateUpdate()

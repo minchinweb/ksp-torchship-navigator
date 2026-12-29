@@ -28,6 +28,17 @@ namespace BrachistochroneNavigator
         // The same when the fuel limits the thrust, because then it takes several tries (s).
         private const double LongStartDelay = 60.0;
 
+        // When another mod lets engines run in time warp: how long before the flip and the arrival to be out of
+        // it (s).
+        private const double FlipLead = 20.0;
+        private const double ArrivalLead = 60.0;
+
+        // Real time that must be left at a rate of time warp, or else a slower one is chosen (s).
+        private const double WarpStep = 5.0;
+
+        // Mods that let engines run in time warp. They point the ship as SAS does, so at our stand-in target.
+        private static readonly string[] WarpThrustMods = { "BackgroundThrust", "PersistentThrust" };
+
         // Fastest time warp to plan the rest of a trip in.
         private const float MostWarpToPlan = 5f;
 
@@ -247,7 +258,12 @@ namespace BrachistochroneNavigator
             if (!HasPlanFor(vessel)) return;
 
             double now = Planetarium.GetUniversalTime();
-            if (_armed && GameSettings.THROTTLE_CUTOFF.GetKeyDown()) _armed = false;
+            if (_armed && GameSettings.THROTTLE_CUTOFF.GetKeyDown())
+            {
+                _armed = false;
+                if (vessel.packed) vessel.ctrlState.mainThrottle = 0f;
+            }
+
             if (Waits) SlowWarp(now);
             if (_trip != null && FollowTrip(vessel, now)) return;
 
@@ -297,16 +313,45 @@ namespace BrachistochroneNavigator
         }
 
         /// <summary>The engines wait for each burn, and start by themselves once the throttle was opened.</summary>
-        private bool Waits => _trip != null || _joined;
+        private bool Waits => _trip != null || _joined || ThrustsInWarp;
 
-        /// <summary>Slows time warp before a burn.</summary>
+        /// <summary>Whether another mod lets engines run in time warp.</summary>
+        private static bool ThrustsInWarp { get; } = AssemblyLoader.loadedAssemblies.Any(a => WarpThrustMods.Contains(a.name));
+
+        /// <summary>Slows time warp before a burn, and before the flip and the end of a burn in time warp.</summary>
         private void SlowWarp(double now)
         {
-            if (now < _plan.StartTime && TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRateIndex > 0)
+            if (TimeWarp.WarpMode != TimeWarp.Modes.HIGH || TimeWarp.CurrentRateIndex == 0) return;
+            double left;
+            if (now < _plan.StartTime)
             {
-                double left = _plan.StartTime - WarpLead - now;
-                if (left < 2.0 * TimeWarp.CurrentRate) TimeWarp.SetRate(left > 0.0 ? TimeWarp.CurrentRateIndex - 1 : 0, false);
+                left = _plan.StartTime - WarpLead - now;
             }
+            else if (ThrustsInWarp && _armed && now < _plan.ArrivalTime)
+            {
+                // The ship turns only outside of time warp.
+                double half = 0.5 * TurnTime();
+                bool flips = _plan.FlipTime.HasValue && now < _plan.FlipTime.Value + half + FlipLead;
+                left = (flips ? _plan.FlipTime.Value - half - FlipLead : _plan.ArrivalTime - ArrivalLead) - now;
+            }
+            else
+            {
+                return;
+            }
+
+            // By the rate chosen, not the present one, which takes a while to follow.
+            int index = TimeWarp.CurrentRateIndex;
+            while (index > 0 && left < WarpStep * TimeWarp.fetch.warpRates[index]) index--;
+            if (index < TimeWarp.CurrentRateIndex) TimeWarp.SetRate(index, false);
+        }
+
+        /// <summary>
+        /// Holds the thrust in time warp, where KSP does not ask <see cref="HoldThrust"/>. Call once per physics step.
+        /// </summary>
+        public void HoldInWarp()
+        {
+            if (!ThrustsInWarp || _throttled == null || !_throttled.packed || !HasPlanFor(_throttled) || _planFromBelow) return;
+            if (TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRateIndex > 0) HoldThrust(_throttled.ctrlState);
         }
 
         /// <summary>
