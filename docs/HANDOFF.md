@@ -6,7 +6,7 @@ Written 2026-12-27, updated 2026-12-28 after the first flights in KSP. Read this
 
 The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachistochrone") burns: thrust all the way, flip near the middle, arrive at matching speed.
 
-- **Solver** (`src/`, plain C#): works. All 205 tests passed in the last full run.
+- **Solver** (`src/`, plain C#): works. All 216 tests passed in the last full run.
 - **Mod** (`mod/`): builds with no warnings and flies in KSP. See "Tested in KSP" below for what has and has not been checked there.
 - **Autopilot**: partly. SAS in Target mode follows the burn, and the mod sets the thrust, also in the climb, the flip and the landing. The user sets SAS to Target, and opens the throttle to start.
 
@@ -61,6 +61,7 @@ Without KSP's DLLs the mod cannot be compiled, so avoid editing `mod/` there. Th
 | `mod/.../BurnTarget.cs` | Stand-in target along the burn, so SAS can follow it |
 | `mod/.../MapMarkers.cs` | Burn line and destination on the map |
 | `mod/.../FlipAlarms.cs` | Flip alarms in the stock clock and Kerbal Alarm Clock |
+| `tests/FlightTest/` | Plugin that flies a trip in KSP by itself and logs it. See [INTERSTELLAR.md](INTERSTELLAR.md) |
 
 `TransferPlannerTests.cs` has the stock bodies' data and `Fly`, which re-flies a plan independently. Start there for any simulation.
 
@@ -104,7 +105,8 @@ Later, or with KSP: autopilot, planned path on the map, search for the best depa
 - The trips to and from the ground had the heat cheat on, because the engine overheats when it burns for 15 minutes. The climb alone was also flown without it, on a flat path, and nothing was lost. Landing on Kerbin was not.
 - The final orbit is less exact with strong engines at 4x warp, where one physics step is 7 m/s at 9 G. Without warp it was fine. Drop to 1x before arriving.
 - The "Or orbit" button did nothing while a landing on the same body was planned. Fixed, but the fix has not been tried in KSP.
-- Not tested: step 7 and the rest of step 10 below, waiting on the pad for 10 minutes, deleting an alarm by hand, vessel targets, weak engines, ships without strong reaction wheels, sloping ground, leaving Kerbin's system.
+- Not tested: step 7 and the rest of step 10 below, waiting on the pad for 10 minutes, deleting an alarm by hand, vessel targets, weak engines, ships without strong reaction wheels, sloping ground.
+- **Trips to another star: flown in KSP**, up to one light-year and 1.8 times the speed of light, landing on a moon there. See [INTERSTELLAR.md](INTERSTELLAR.md), also for a bug that hangs KSP on such trips, and for a plugin that flies a test trip by itself.
 - The Kerbal X launch dropped three pairs of boosters. The planner read the engines again each time and stayed on target. It needed 3.5 km/s in all.
 - Not flown since they were built: arriving at a landing site already falling, the thrust limited by fuel on a real trip (only the plan and its warning were seen), staging during a main burn, and launches to the Mun planned from a simulated climb.
 - KSP refuses to save while the ship accelerates, so only saving before the burn can be tested.

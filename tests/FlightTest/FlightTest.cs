@@ -1,0 +1,582 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using BrachistochroneNavigator;
+using BrachistochroneSolver;
+using HarmonyLib;
+using UnityEngine;
+
+namespace BrachistochroneFlightTest
+{
+    /// <summary>
+    /// Loads a save, puts a ship in low Kerbin orbit with full tanks, presses Plan, warps, and logs every frame.
+    /// Settings are in PluginData/test.cfg, without which it does nothing. The log is PluginData/&lt;name&gt;.csv.
+    /// </summary>
+    [KSPAddon(KSPAddon.Startup.MainMenu, true)]
+    public class FlightTest : MonoBehaviour
+    {
+        private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+
+        private static readonly string Folder = KSPUtil.ApplicationRootPath + "GameData/BrachistochroneFlightTest/PluginData/";
+
+        private ConfigNode _settings;
+        private StreamWriter _log;
+        private PlannerWindow _window;
+        private float _began;
+        private bool _logging;
+        private Vector3[] _shape;
+        private Part[] _parts;
+        private double _bent;
+        private double _bentMost;
+        private double _planBegan;
+        private bool _wasPlanning;
+        private bool _wasCorrecting;
+        private int _corrections;
+        private int _failed;
+        private double _slowest;
+        private string _lastStatus;
+        private long _lastFrame;
+        private int? _mostWarp;
+
+        private void Start()
+        {
+            DontDestroyOnLoad(this);
+            if (!File.Exists(Folder + "test.cfg")) return;
+            _settings = ConfigNode.Load(Folder + "test.cfg");
+            _log = new StreamWriter(Folder + Text("name", "flight") + ".csv") { AutoFlush = true };
+            _log.WriteLine("real,ut,frame_ms,warp,body,distance,speed,ecc,mass,throttle,accel,off_deg,parts,bent_m,corrections,failed,slowest_ms,arrival_ut,flip_ut,dv_left,to_target,packed,pellets,water");
+            if (Text("fixAngles", "True") == "True") ClampFix.Install();
+            StartCoroutine(Fly());
+        }
+
+        private string Text(string key, string fallback) => _settings.GetValue(key) ?? fallback;
+
+        private double Number(string key, double fallback)
+        {
+            double value;
+            return double.TryParse(_settings.GetValue(key), NumberStyles.Float, CultureInfo.InvariantCulture, out value) ? value : fallback;
+        }
+
+        private T Get<T>(string field) => (T)typeof(PlannerWindow).GetField(field, Hidden).GetValue(_window);
+
+        private void Set(string field, object value) => typeof(PlannerWindow).GetField(field, Hidden).SetValue(_window, value);
+
+        private object Call(string method, params object[] arguments) => typeof(PlannerWindow).GetMethod(method, Hidden).Invoke(_window, arguments);
+
+        private void Note(string text)
+        {
+            Debug.Log("[FlightTest] " + text);
+            File.AppendAllText(Folder + Text("name", "flight") + ".txt", string.Format(CultureInfo.InvariantCulture, "{0:F1} UT {1:F0}: {2}\n",
+                Time.realtimeSinceStartup - _began, HighLogic.LoadedSceneIsFlight ? Planetarium.GetUniversalTime() : 0.0, text));
+        }
+
+        private IEnumerator Fly()
+        {
+            File.Delete(Folder + Text("name", "flight") + ".txt");
+            File.Delete(Folder + Text("name", "flight") + "-corrections.txt");
+            yield return new WaitForSecondsRealtime(3f);
+            _began = Time.realtimeSinceStartup;
+            string folder = Text("save", "navtest");
+            HighLogic.SaveFolder = folder;
+            Game game = GamePersistence.LoadGame(Text("file", "quicksave"), folder, true, false);
+            GamePersistence.UpdateScenarioModules(game);
+            HighLogic.CurrentGame = game;
+            if (_settings.HasValue("craft"))
+            {
+                string craft = Folder + Text("craft", null);
+                game.startScene = GameScenes.SPACECENTER; // Without it there is no launch pad.
+                game.Start();
+                while (HighLogic.LoadedScene != GameScenes.SPACECENTER) yield return null;
+                yield return new WaitForSecondsRealtime(5f);
+                FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", VesselCrewManifest.FromConfigNode(ConfigNode.Load(craft)));
+            }
+            else
+            {
+                int index = game.flightState.protoVessels.FindIndex(v => v.vesselName == Text("ship", "Kettle Test"));
+                FlightDriver.StartAndFocusVessel(game, index);
+            }
+
+            while (!HighLogic.LoadedSceneIsFlight || !FlightGlobals.ready || FlightGlobals.ActiveVessel == null || FlightGlobals.ActiveVessel.packed) yield return null;
+            yield return new WaitForSecondsRealtime(3f);
+
+            Watch();
+            CheatOptions.IgnoreMaxTemperature = Text("ignoreHeat", "False") == "True";
+            Vessel ship = FlightGlobals.ActiveVessel;
+            if (_settings.HasValue("state") && !_settings.HasValue("plan"))
+            {
+                Place(ship);
+                yield return Coast(ship);
+                yield break;
+            }
+
+            CelestialBody home = FlightGlobals.GetBodyByName("Kerbin");
+            FlightGlobals.fetch.SetShipOrbit(home.flightGlobalsIndex, 0.0, home.Radius + 1000.0 * Number("startAltitude", 100.0), 0.0, 0.0, 0.0, 0.0, 0.0);
+            foreach (PartResource resource in ship.parts.SelectMany(p => p.Resources)) resource.amount = Number("fuel", 1.0) * resource.maxAmount;
+            bool overburn = Text("mode", "Overburn") == "Overburn";
+            if (Text("bothModes", "False") == "True")
+            {
+                yield return new WaitForSecondsRealtime(5f);
+                yield return Burn(ship, !overburn);
+                yield return Burn(ship, overburn);
+            }
+
+            CheatOptions.InfiniteElectricity = Text("infinitePower", "False") == "True";
+            foreach (ModuleDeployableRadiator radiator in ship.FindPartModulesImplementing<ModuleDeployableRadiator>()) radiator.Extend();
+            Switch(ship, overburn);
+            foreach (ModuleEngines engine in ship.FindPartModulesImplementing<ModuleEngines>()) Note(engine.engineID + " Isp " + engine.atmosphereCurve.Evaluate(0f));
+            yield return new WaitForSecondsRealtime(6f);
+            while (ship.packed) yield return null;
+
+            for (float until = Time.realtimeSinceStartup + 20f; Rocket.Stages(ship.VesselDeltaV).Count == 0 && Time.realtimeSinceStartup < until;) yield return null;
+            VesselDeltaV known = ship.VesselDeltaV;
+            Note(known == null ? "KSP has no delta-v figures" : string.Format("KSP's delta-v: ready {0}, {1}", known.IsReady, string.Join("; ", known.OperatingStageInfo.Select(
+                i => string.Format("stage {0}: {1:E3} m/s, {2:F1} kN, {3:F1} t", i.stage, i.deltaVinVac, i.thrustVac, i.startMass)).ToArray())));
+
+            var addon = FindObjectOfType<BrachistochroneNavigatorAddon>();
+            _window = (PlannerWindow)typeof(BrachistochroneNavigatorAddon).GetField("_window", Hidden).GetValue(addon);
+            CelestialBody target = FlightGlobals.GetBodyByName(Text("target", "Belisama"));
+            Measure(ship);
+            Note(string.Format("{0} t, {1:F2} G, target {2} at {3:E3} m", ship.GetTotalMass(), Rocket.FullAcceleration(ship, false) / 9.80665, target.name,
+                (target.position - ship.GetWorldPos3D()).magnitude));
+
+            // What a player does: pick, press Plan, set SAS to Target, open the throttle.
+            _window.Visible = true;
+            Set("_rest", (int)Number("rest", 1.0));
+            Set("_autoThrust", true);
+            Set("_turnText", Text("turnTime", "10"));
+            Set("_picked", target);
+            Set("_pickedSite", _settings.HasValue("latitude") ? new LandingSite(target, Number("latitude", 0.0), Number("longitude", 0.0), "test site") : null);
+            FlightGlobals.fetch.SetVesselTarget(null, true);
+            _logging = true;
+            Set("_engage", true);
+            Set("_newPlan", true);
+            Type mode = typeof(PlannerWindow).GetNestedType("Mode", BindingFlags.NonPublic);
+            float pressed = Time.realtimeSinceStartup;
+            object problem = null;
+            if (_settings.HasValue("plan")) Restore(ship, target);
+            else problem = Call("Start", target, Call("TargetSite"), Enum.ToObject(mode, 0));
+            if (problem != null) Note("Plan: " + problem);
+            while (Get<object>("_task") != null) yield return null;
+            var plan = Get<TransferPlan>("_plan");
+            Note(string.Format("Plan took {0:F2} s: {1}", Time.realtimeSinceStartup - pressed, Get<string>("_status")));
+            if (plan == null)
+            {
+                Finish("no plan");
+                yield break;
+            }
+
+            Note(string.Format("steps {0}, burn {1:F0} s, dv {2:E3}, rough {3}, needs {4:E3} of {5:E3}", Get<string>("_steps"), plan.Burn.TotalTime, plan.DeltaV, plan.IsRough,
+                Get<double>("_needed"), Get<double>("_available")));
+            Picture("plan");
+            if (!_settings.HasValue("plan")) yield return new WaitForSecondsRealtime(2f);
+            ship.ActionGroups.SetGroup(KSPActionGroup.SAS, true);
+            yield return null;
+            Note("SAS target: " + ship.Autopilot.SetMode(VesselAutopilot.AutopilotMode.Target));
+            FlightInputHandler.state.mainThrottle = 1f;
+
+            // Physics at these shares of the trip, without warp, to see whether the ship holds together at speed.
+            double start = plan.StartTime;
+            double length = plan.ArrivalTime - start;
+            double[] stops = Text("physicsAt", "0.1 0.3 0.47 0.6 0.8").Split(' ').Select(t => double.Parse(t, CultureInfo.InvariantCulture)).ToArray();
+            double physics = Number("physicsTime", 15.0);
+            int stop = 0;
+            double resume = 0.0;
+            float limit = Time.realtimeSinceStartup + (float)Number("limit", 900.0);
+            string lastBody = ship.mainBody.name;
+            while (Time.realtimeSinceStartup < limit)
+            {
+                yield return null;
+                if (ship == null || ship.state == Vessel.State.DEAD || FlightGlobals.ActiveVessel != ship)
+                {
+                    Finish("ship lost");
+                    yield break;
+                }
+
+                double now = Planetarium.GetUniversalTime();
+                if (ship.mainBody.name != lastBody)
+                {
+                    lastBody = ship.mainBody.name;
+                    Note(string.Format("now at {0}, {1:E4} m, {2:E4} m/s", lastBody, ship.orbit.radius, ship.obt_speed));
+                }
+
+                plan = Get<TransferPlan>("_plan");
+                if (plan == null)
+                {
+                    Note(string.Format("orbit {0}: {1:F2} x {2:F2} km, {3}", ship.mainBody.name, ship.orbit.PeA / 1000.0, ship.orbit.ApA / 1000.0, ship.situation));
+                    Picture("end");
+                    yield return new WaitForSecondsRealtime(3f);
+                    Finish("trip over");
+                    yield break;
+                }
+
+                if (stop < stops.Length && now > start + stops[stop] * length)
+                {
+                    TimeWarp.SetRate(0, true);
+                    while (ship.packed) yield return null;
+                    _bentMost = 0.0;
+                    resume = Time.realtimeSinceStartup + physics;
+                    Note(string.Format("physics at {0:P0}: {1:E4} m/s, {2:F1} t, throttle {3:P0}", stops[stop], ship.obt_speed, ship.GetTotalMass(), ship.ctrlState.mainThrottle));
+                    stop++;
+                    Picture("at" + stop);
+                    while (Time.realtimeSinceStartup < resume) yield return null;
+                    Note(string.Format("after physics: bent {0:E2} m, {1} parts, off {2:F2} deg, hottest {3}", _bentMost, ship.parts.Count, Off(ship),
+                        ship.parts.OrderByDescending(p => p.temperature / p.maxTemp).Select(p => string.Format("{0} {1:F0} of {2:F0} K", p.partInfo.name, p.temperature, p.maxTemp)).First()));
+                    NoteHeat();
+                    if (stop == (int)Number("endAt", 0.0))
+                    {
+                        Finish("last stop");
+                        yield break;
+                    }
+
+                    if (stop == (int)Number("reloadAt", 0.0))
+                    {
+                        yield return Reload(ship);
+                        yield break;
+                    }
+
+                    // The most warp until the next stop.
+                    string[] warps = Text("warps", string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (stop <= warps.Length) _mostWarp = int.Parse(warps[stop - 1], CultureInfo.InvariantCulture);
+                }
+
+                Warp(ship, plan, now);
+            }
+
+            Finish("out of time");
+        }
+
+        /// <summary>Goes on from "state" with "plan", both from a corrections file, as if the game had been saved there.</summary>
+        private void Restore(Vessel ship, CelestialBody target)
+        {
+            Place(ship);
+            var scenario = new ConfigNode();
+            ConfigNode node = scenario.AddNode(PlannerWindow.NodeName);
+            node.AddValue("plan", Text("plan", null));
+            node.AddValue("vessel", ship.id);
+            node.AddValue("guiding", true);
+            new ProtoTargetInfo(target).Save(node.AddNode("DESTINATION"));
+            Get<LandingSite>("_pickedSite").Save(node.AddNode("SITE"));
+            _window.Load(scenario);
+            ship.ActionGroups.SetGroup(KSPActionGroup.SAS, true);
+            ship.Autopilot.SetMode(VesselAutopilot.AutopilotMode.Target);
+            FlightInputHandler.state.mainThrottle = 1f;
+            TimeWarp.SetRate((int)Number("mostWarp", 6.0), true); // Placed ships drift away without warp.
+        }
+
+        /// <summary>Puts the ship where "state" says: time, body, position and velocity, as after a C in a corrections file.</summary>
+        private void Place(Vessel ship)
+        {
+            string[] parts = Text("state", null).Split(' ');
+            Func<int, double> number = i => double.Parse(parts[i], CultureInfo.InvariantCulture);
+            double time = number(0);
+            CelestialBody body = FlightGlobals.GetBodyByName(parts[1]);
+            OrbitPhysicsManager.HoldVesselUnpack(60);
+            ship.GoOnRails();
+            Planetarium.SetUniversalTime(time);
+            CelestialBody left = ship.mainBody;
+            Func<int, Vector3d> vector = i => Planetarium.Zup.WorldToLocal(new Vector3d(number(i), number(i + 1), number(i + 2)));
+            ship.orbit.UpdateFromStateVectors(vector(2), vector(5), body, time);
+            ship.orbitDriver.UpdateOrbit();
+            GameEvents.onVesselSOIChanged.Fire(new GameEvents.HostedFromToAction<Vessel, CelestialBody>(ship, left, body));
+            Note("placed at " + ship.mainBody.name);
+        }
+
+        /// <summary>Warps on without thrust or the planner, to see whether KSP alone gets past a place where a flight hung.</summary>
+        private IEnumerator Coast(Vessel ship)
+        {
+            TimeWarp.SetRate((int)Number("mostWarp", 4.0), true);
+            float end = Time.realtimeSinceStartup + (float)Number("coastTime", 40.0);
+            string last = null;
+            while (Time.realtimeSinceStartup < end)
+            {
+                if (ship.mainBody.name != last) Note(string.Format("now at {0}, {1:E4} m, {2:E4} m/s", last = ship.mainBody.name, ship.orbit.radius, ship.obt_speed));
+                yield return null;
+            }
+
+            Finish("coast over");
+        }
+
+        /// <summary>When KSP hangs, breaks into its main thread, so that the log shows where that was.</summary>
+        private void Watch()
+        {
+            Thread main = Thread.CurrentThread;
+            Interlocked.Exchange(ref _lastFrame, DateTime.UtcNow.Ticks);
+            var watch = new Thread(() =>
+            {
+                for (int breaks = 0; breaks < 3;)
+                {
+                    Thread.Sleep(1000);
+                    if (DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastFrame) < 20 * TimeSpan.TicksPerSecond) continue;
+                    breaks++;
+                    File.AppendAllText(Folder + Text("name", "flight") + ".txt", "HUNG for 20 s. Breaking in, see KSP.log for the stack.\n");
+                    Interlocked.Exchange(ref _lastFrame, DateTime.UtcNow.Ticks);
+                    main.Abort();
+                }
+            });
+            watch.IsBackground = true;
+            watch.Start();
+        }
+
+        /// <summary>Warps as fast as the mod's own limits allow, as a player would press the key again after each stop.</summary>
+        private void Warp(Vessel ship, TransferPlan plan, double now)
+        {
+            if (TimeWarp.CurrentRateIndex > 0 && TimeWarp.WarpMode != TimeWarp.Modes.HIGH) return;
+            double left;
+            if (now < plan.StartTime) left = plan.StartTime - 75.0 - now;
+            else if (now < plan.ArrivalTime && Off(ship) < 2.0 && ship.ctrlState.mainThrottle > 0f)
+            {
+                bool flips = plan.FlipTime.HasValue && now < plan.FlipTime.Value + 30.0;
+                left = (flips ? plan.FlipTime.Value - 30.0 : plan.ArrivalTime - 60.0) - now;
+            }
+            else return;
+
+            float[] rates = TimeWarp.fetch.warpRates;
+            int most = Math.Min(rates.Length - 1, TimeWarp.fetch.GetMaxRateForAltitude(ship.altitude, ship.mainBody));
+            most = Math.Min(most, _mostWarp ?? (int)Number("mostWarp", 7.0));
+            int index = 0;
+            while (index < most && left > 6.0 * rates[index + 1]) index++;
+            if (index > TimeWarp.CurrentRateIndex) TimeWarp.SetRate(index, false);
+        }
+
+        private static void Switch(Vessel ship, bool overburn)
+        {
+            foreach (MultiModeEngine engine in ship.FindPartModulesImplementing<MultiModeEngine>())
+            {
+                if (engine.runningPrimary == overburn) engine.ModeEvent();
+                (engine.runningPrimary ? engine.PrimaryEngine : engine.SecondaryEngine).Activate();
+            }
+        }
+
+        /// <summary>Ten seconds at full thrust in one mode, for its thrust and fuel use.</summary>
+        private IEnumerator Burn(Vessel ship, bool overburn)
+        {
+            Switch(ship, overburn);
+            FlightInputHandler.state.mainThrottle = 1f;
+            yield return new WaitForSecondsRealtime(8f);
+            double began = Planetarium.GetUniversalTime();
+            double mass = ship.GetTotalMass();
+            double pellets = Amount(ship, "FusionPellets");
+            double water = Amount(ship, "Water");
+            yield return new WaitForSecondsRealtime(10f);
+            double took = Planetarium.GetUniversalTime() - began;
+            string running = string.Join(", ", ship.FindPartModulesImplementing<ModuleEngines>().Where(e => e.finalThrust > 0f)
+                .Select(e => string.Format("{0} {1:F1} kN, Isp {2:F0} s", e.engineID, e.finalThrust, e.realIsp)).ToArray());
+            Note(string.Format("burn: {0}; per second {1:R} pellets, {2:R} water, {3:E4} t", running, (pellets - Amount(ship, "FusionPellets")) / took,
+                (water - Amount(ship, "Water")) / took, (mass - ship.GetTotalMass()) / took));
+            FlightInputHandler.state.mainThrottle = 0f;
+            yield return new WaitForSecondsRealtime(3f);
+        }
+
+        private static double Amount(Vessel ship, string resource) =>
+            ship.parts.SelectMany(p => p.Resources).Where(r => r.resourceName == resource).Sum(r => r.amount);
+
+        /// <summary>At speed: coasts in the highest warp, saves, loads, and compares place, speed and ship.</summary>
+        private IEnumerator Reload(Vessel ship)
+        {
+            Set("_holdThrust", false);
+            FlightInputHandler.state.mainThrottle = 0f;
+            yield return new WaitForSecondsRealtime(2f);
+            TimeWarp.SetRate(TimeWarp.fetch.warpRates.Length - 1, true);
+            while (!ship.packed) yield return null;
+            yield return null;
+            Func<Vector3d> place = () => FlightGlobals.ActiveVessel.GetWorldPos3D() - FlightGlobals.ActiveVessel.mainBody.position;
+            double began = Planetarium.GetUniversalTime();
+            Vector3d from = place();
+            Vector3d speed = ship.obt_velocity;
+            yield return new WaitForSecondsRealtime(20f);
+            double took = Planetarium.GetUniversalTime() - began;
+            Note(string.Format("coast: {0:F0} s at {1:R} m/s, went {2:R} m, off a straight line by {3:E3} m", took, speed.magnitude, (place() - from).magnitude, (place() - from - took * speed).magnitude));
+            TimeWarp.SetRate(0, true);
+            while (ship.packed) yield return null;
+            yield return new WaitForSecondsRealtime(2f);
+
+            string folder = HighLogic.SaveFolder;
+            double saved = Planetarium.GetUniversalTime();
+            from = place();
+            speed = ship.obt_velocity;
+            double mass = ship.GetTotalMass();
+            Guid id = ship.id;
+            Note(string.Format("saving: {0:R} m/s, {1} parts, {2:F3} t, {3:R} pellets, clear to save: {4}", speed.magnitude, ship.parts.Count, mass, Amount(ship, "FusionPellets"), FlightGlobals.ClearToSave()));
+            Note("saved: " + GamePersistence.SaveGame("flighttest", folder, SaveMode.OVERWRITE));
+            _logging = false;
+            Game game = GamePersistence.LoadGame("flighttest", folder, true, false);
+            FlightDriver.StartAndFocusVessel(game, game.flightState.protoVessels.FindIndex(v => v.vesselID == id));
+            while (ship != null) yield return null;
+            while (!HighLogic.LoadedSceneIsFlight || !FlightGlobals.ready || FlightGlobals.ActiveVessel == null || FlightGlobals.ActiveVessel.packed) yield return null;
+            yield return new WaitForSecondsRealtime(5f);
+            ship = FlightGlobals.ActiveVessel;
+            double gone = Planetarium.GetUniversalTime() - saved;
+            Note(string.Format("loaded: {0:R} m/s, {1} parts, {2:F3} t, {3:R} pellets, {4:F1} s later, speed off by {5:E3} m/s, place off by {6:E3} m", ship.obt_velocity.magnitude,
+                ship.parts.Count, ship.GetTotalMass(), Amount(ship, "FusionPellets"), gone, (ship.obt_velocity - speed).magnitude, (place() - from - gone * speed).magnitude));
+            _window = (PlannerWindow)typeof(BrachistochroneNavigatorAddon).GetField("_window", Hidden).GetValue(FindObjectOfType<BrachistochroneNavigatorAddon>());
+            Note("mod after loading: " + Get<string>("_status"));
+            Picture("loaded");
+            yield return new WaitForSecondsRealtime(3f);
+            Finish("reloaded");
+        }
+
+        private double Off(Vessel ship)
+        {
+            Vector3d wanted;
+            return _window.TryGetDirection(out wanted) ? Vector3d.Angle(wanted, ship.ReferenceTransform.up) : 0.0;
+        }
+
+        private void Measure(Vessel ship)
+        {
+            _parts = ship.parts.ToArray();
+            _shape = _parts.Select(p => ship.rootPart.transform.InverseTransformPoint(p.transform.position)).ToArray();
+        }
+
+        private void Picture(string name) => ScreenCapture.CaptureScreenshot(Folder + Text("name", "flight") + "-" + name + ".png");
+
+        private void Update()
+        {
+            Interlocked.Exchange(ref _lastFrame, DateTime.UtcNow.Ticks);
+            if (!_logging || _window == null) return;
+            Vessel ship = FlightGlobals.ActiveVessel;
+            if (ship == null || ship.rootPart == null) return;
+
+            // Corrections: how long each takes, by the frames in which it starts and ends.
+            bool planning = Get<object>("_task") != null;
+            if (planning && !_wasPlanning)
+            {
+                _planBegan = Time.realtimeSinceStartup;
+                _wasCorrecting = Get<bool>("_correcting");
+                if (_wasCorrecting) Record(ship);
+            }
+
+            string status = Get<string>("_status");
+            if (!planning && _wasPlanning && _wasCorrecting)
+            {
+                _corrections++;
+                if (status != "On course.") _failed++;
+                _slowest = Math.Max(_slowest, 1000.0 * (Time.realtimeSinceStartup - _planBegan));
+            }
+
+            _wasPlanning = planning;
+            if (status != _lastStatus && _corrections + _failed < 100000)
+            {
+                _lastStatus = status;
+                Note("status: " + status);
+            }
+
+            _bent = 0.0;
+            for (int i = 0; i < _parts.Length; i++)
+            {
+                if (_parts[i] == null) continue;
+                _bent = Math.Max(_bent, (ship.rootPart.transform.InverseTransformPoint(_parts[i].transform.position) - _shape[i]).magnitude);
+            }
+
+            _bentMost = Math.Max(_bentMost, _bent);
+            Heat(ship);
+            var plan = Get<TransferPlan>("_plan");
+            CelestialBody target = FlightGlobals.GetBodyByName(Text("target", "Belisama"));
+            _log.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "{0:F3},{1:R},{2:F1},{3},{4},{5:R},{6:R},{7:E4},{8:F3},{9:F4},{10:F4},{11:F3},{12},{13:E2},{14},{15},{16:F0},{17:R},{18:R},{19:E5},{20:E6},{21},{22:R},{23:R}",
+                Time.realtimeSinceStartup - _began, Planetarium.GetUniversalTime(), 1000f * Time.unscaledDeltaTime, TimeWarp.CurrentRate, ship.mainBody.name,
+                ship.orbit.radius, ship.obt_speed, ship.orbit.eccentricity, ship.GetTotalMass(), ship.ctrlState.mainThrottle, Rocket.FullAcceleration(ship, false),
+                Off(ship), ship.parts.Count, _bent, _corrections, _failed, _slowest, plan != null ? plan.ArrivalTime : 0.0, plan?.FlipTime ?? 0.0,
+                plan != null ? plan.DeltaV : 0.0, (target.position - ship.GetWorldPos3D()).magnitude, ship.packed,
+                Amount(ship, "FusionPellets"), Amount(ship, "Water")));
+        }
+
+        private readonly Dictionary<uint, string> _heatNames = new Dictionary<uint, string>();
+        private readonly Dictionary<uint, double[]> _heat = new Dictionary<uint, double[]>();
+        private double _nextHeat;
+        private int _heatParts;
+
+        /// <summary>Keeps the highest temperatures of each part, and notes them every 1,000 s and when a part is lost.</summary>
+        private void Heat(Vessel ship)
+        {
+            foreach (Part part in ship.parts)
+            {
+                double[] most;
+                if (!_heat.TryGetValue(part.flightID, out most))
+                {
+                    _heat[part.flightID] = most = new double[4];
+                    _heatNames[part.flightID] = part.partInfo.name;
+                }
+
+                most[0] = Math.Max(most[0], part.temperature);
+                most[1] = part.maxTemp;
+                most[2] = Math.Max(most[2], part.skinTemperature);
+                most[3] = part.skinMaxTemp;
+            }
+
+            double now = Planetarium.GetUniversalTime();
+            if (ship.parts.Count < _heatParts)
+            {
+                Note(string.Format("PART LOST at {0}x: {1} left of {2}", TimeWarp.CurrentRate, ship.parts.Count, _heatParts));
+                NoteHeat();
+            }
+
+            _heatParts = ship.parts.Count;
+            if (now < _nextHeat || Text("heat", "False") != "True") return;
+            _nextHeat = now + 1000.0;
+            Note(string.Format("heat at {0}x, throttle {1:P0}: {2}", TimeWarp.CurrentRate, ship.ctrlState.mainThrottle,
+                string.Join(", ", ship.parts.Select(p => string.Format("{0} {1:F0}", p.partInfo.name, p.temperature)).ToArray())));
+        }
+
+        private void NoteHeat() => Note("hottest so far (part, skin): " + string.Join("; ", _heat.OrderByDescending(h => h.Value[0] / h.Value[1])
+            .Select(h => string.Format("{0} {1:F0} of {2:F0}, {3:F0} of {4:F0} K", _heatNames[h.Key], h.Value[0], h.Value[1], h.Value[2], h.Value[3])).ToArray()));
+
+        /// <summary>Writes what a correction starts from, so that it can be done again outside KSP.</summary>
+        private void Record(Vessel ship)
+        {
+            double now = Planetarium.GetUniversalTime();
+            State state = SystemSnapshot.StateOf(ship.orbit, now);
+            Vec3 place = SystemSnapshot.FromWorld(ship.CoMD - ship.mainBody.position);
+            Vec3 speed = SystemSnapshot.FromWorld(ship.obt_velocity);
+            Func<Vec3, string> text = v => string.Format(CultureInfo.InvariantCulture, "{0:R} {1:R} {2:R}", v.X, v.Y, v.Z);
+            string path = Folder + Text("name", "flight") + "-corrections.txt";
+            if (_corrections == 0)
+            {
+                var lines = new System.Collections.Generic.List<string>();
+                foreach (CelestialBody body in FlightGlobals.Bodies)
+                {
+                    bool star = body.referenceBody == null || body.referenceBody == body;
+                    State at = star ? new State(Vec3.Zero, Vec3.Zero) : SystemSnapshot.StateOf(body.orbit, now);
+                    lines.Add(string.Format(CultureInfo.InvariantCulture, "B {0} {1} {2:R} {3:R} {4:R} {5:R} {6} {7}", body.name.Replace(' ', '_'),
+                        star ? "-" : body.referenceBody.name.Replace(' ', '_'), body.gravParameter, SystemSnapshot.KeepOutRadius(body), body.sphereOfInfluence, now,
+                        text(at.Position), text(at.Velocity)));
+                }
+
+                File.WriteAllLines(path, lines);
+            }
+
+            File.AppendAllText(path, string.Format(CultureInfo.InvariantCulture, "C {0:R} {1} {2} {3} {4} {5} {6:R} | {7}\n", now, ship.mainBody.name.Replace(' ', '_'),
+                text(state.Position), text(state.Velocity), text(place), text(speed), Get<double>("_planAccel"), Get<TransferPlan>("_plan").ToText()));
+        }
+
+        private void Finish(string why)
+        {
+            Note(string.Format("FINISHED: {0}. {1} corrections, {2} failed, slowest {3:F0} ms", why, _corrections, _failed, _slowest));
+            _logging = false;
+            _log.Dispose();
+            if (Text("quit", "True") == "True") Application.Quit();
+        }
+    }
+
+    /// <summary>
+    /// KSP brings an angle into one turn by adding or taking off one turn at a time. Its maneuver tool, open or not, does
+    /// that at each new sphere of influence, with an angle that grows as (star's orbit / target's orbit)^1.5. With a star
+    /// a light-year away the loop never ends, and KSP hangs. This does it in one step.
+    /// </summary>
+    public static class ClampFix
+    {
+        public static void Install() => new Harmony("BrachistochroneFlightTest").Patch(
+            AccessTools.Method(typeof(UtilMath), nameof(UtilMath.ClampRadians)), new HarmonyMethod(typeof(ClampFix), nameof(Clamp)));
+
+        public static bool Clamp(double angle, ref double __result)
+        {
+            if (Math.Abs(angle) < 1000.0) return true;
+            __result = angle - 2.0 * Math.PI * Math.Floor(angle / (2.0 * Math.PI));
+            return false;
+        }
+    }
+}

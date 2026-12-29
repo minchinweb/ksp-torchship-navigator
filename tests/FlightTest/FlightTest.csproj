@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Flies the mod in KSP by itself and logs every frame. See docs/INTERSTELLAR.md. -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <KspDevCopy Condition="'$(KspDevCopy)' == ''">$(MSBuildProjectDirectory)\..\..\KSP-dev-interstellar</KspDevCopy>
+    <KspManaged>$(KspDevCopy)\KSP_x64_Data\Managed</KspManaged>
+    <TestGameData>$(KspDevCopy)\GameData\BrachistochroneFlightTest</TestGameData>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(KspManaged)\mscorlib.dll;$(KspManaged)\System.dll;$(KspManaged)\System.Core.dll;$(KspManaged)\Assembly-CSharp.dll;$(KspManaged)\UnityEngine.dll;$(KspManaged)\UnityEngine.CoreModule.dll;$(KspManaged)\UnityEngine.PhysicsModule.dll;$(KspManaged)\UnityEngine.AnimationModule.dll;$(KspManaged)\UnityEngine.ScreenCaptureModule.dll;$(KspDevCopy)\GameData\000_Harmony\0Harmony.dll">
+      <Private>false</Private>
+    </Reference>
+    <ProjectReference Include="..\..\mod\BrachistochroneNavigator\BrachistochroneNavigator.csproj">
+      <Private>false</Private>
+      <AdditionalProperties>KspDevCopy=$(KspDevCopy)</AdditionalProperties>
+    </ProjectReference>
+  </ItemGroup>
+
+  <Target Name="DeployToDevCopy" AfterTargets="Build">
+    <Copy SourceFiles="$(OutDir)$(AssemblyName).dll" DestinationFolder="$(TestGameData)\Plugins" />
+    <Copy SourceFiles="FuelPatch.cfg;FarStar.cfg" DestinationFolder="$(TestGameData)" />
+  </Target>
+
+</Project>

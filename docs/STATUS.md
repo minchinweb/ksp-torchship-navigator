@@ -1,6 +1,6 @@
 # Status: brachistochrone burns in KSP
 
-Last updated: with spirals for weak engines, on `master`. New here? Start with [HANDOFF.md](HANDOFF.md).
+Last updated: with trips to another star ([INTERSTELLAR.md](INTERSTELLAR.md)), on `master`. New here? Start with [HANDOFF.md](HANDOFF.md).
 
 ## Summary
 
@@ -27,7 +27,7 @@ Last updated: with spirals for weak engines, on `master`. New here? Start with [
 | Re-solve of stage one from a perturbed state, after leaving Kerbin's sphere of influence | Converges, errors about 5 m (1 km and 10 km start errors) |
 | Jool sphere-of-influence edge to Laythe parking orbit (stage two) | Converges, under 1 m and 0.001 m/s when re-flown at 8 times the steps |
 
-Last full run: all 191 tests passed, with `-c Release`. A Debug build is about ten times slower.
+Last full run: all 216 tests passed, with `-c Release`. A Debug build is about ten times slower.
 
 ## Stage two: what was wrong
 
@@ -67,7 +67,7 @@ Background: [Shuttle PEG at NASA](https://ntrs.nasa.gov/citations/19740024190), 
 
 The first version failed badly. Each correction searched again, so the arrival point kept jumping and the ship hovered near the Mun for hours. What works:
 
-- **Keep the arrival point.** `TransferPlanner.Correct` solves one burn to `TransferPlan.Arrival`, in a few ms.
+- **Keep the arrival point.** `TransferPlanner.Correct` solves one burn to `TransferPlan.Arrival`, in a few ms. Only when a body is in the way there, and any point of the orbit will do, it takes the nearest free point.
 - **Vary the thrust after the flip.** `GuidedBurnSolver.SolveBraking` makes direction and strength both free. At fixed strength, the only way to fix a braking distance is to flip again.
 - **Keep thrust in reserve.** Plans use 95% of full thrust (`TransferPlanner.ThrustShare`), which costs about 2.5% in time.
 - **Follow the planned thrust.** At full throttle all the way, the simulated ship crashed. The mod's "Hold the planned thrust" does this. It never starts a burn, and cuts the engines on arrival.

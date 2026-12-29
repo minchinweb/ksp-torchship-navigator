@@ -6,3 +6,6 @@ obj/
 # Local clean copy of KSP, and the .NET SDK used to build here
 /KSP-dev-stock/
 /.dotnet/
+
+# Copy of KSP with another star in it, for docs/INTERSTELLAR.md
+/KSP-dev-interstellar/
