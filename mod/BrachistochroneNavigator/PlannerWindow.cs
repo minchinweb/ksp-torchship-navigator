@@ -1146,6 +1146,7 @@ namespace BrachistochroneNavigator
 
             // Plans a burn from a path, with a given acceleration.
             Func<ITrajectory, double, double, double, TransferPlan> burn;
+            Func<ITrajectory, double, double, double, TransferPlan> burnToOrbit = null;
             bool insert = false;
             double radius = 0.0;
             if (site != null)
@@ -1163,6 +1164,12 @@ namespace BrachistochroneNavigator
                 ITrajectory hover = site.HoverPoint(above, now);
                 burn = (from, at, longest, accel) => TransferPlanner.ToRendezvous(
                     from, shipBody, at, longest, targetBody, hover, system.Bodies, accel, threads, cancel.Token);
+                double park = SystemSnapshot.LowOrbit(body);
+                if (body != home)
+                {
+                    burnToOrbit = (from, at, longest, accel) => TransferPlanner.ToOrbit(
+                        from, shipBody, at, longest, targetBody, park, system.Bodies, accel, threads, cancel.Token);
+                }
             }
             else if (body != null)
             {
@@ -1203,6 +1210,7 @@ namespace BrachistochroneNavigator
             double budget = _autoThrust ? FuelShare * fuel - landing : double.PositiveInfinity;
             State state = ShipState(vessel);
             Func<double, Result> plan;
+            Func<double, Result> orbitFirst = null;
             Func<Result> coast = null;
             if (below)
             {
@@ -1250,6 +1258,7 @@ namespace BrachistochroneNavigator
                 }
 
                 plan = accel => Wrap(burn(ship, start, wait, accel));
+                if (burnToOrbit != null) orbitFirst = accel => Wrap(burnToOrbit(ship, start, wait, accel));
                 if (body != null && site == null && !IsBurning(vessel) && ship is KeplerOrbit && vessel.orbit.PeR > shipBody.KeepOutRadius)
                 {
                     double period = vessel.orbit.period;
@@ -1315,7 +1324,24 @@ namespace BrachistochroneNavigator
                 }
 
                 Result found = direct();
-                if (found != null)
+                if (found == null && orbitFirst != null)
+                {
+                    // The site is on the far side at arrival. On a long trip that is as likely as not. Land from orbit.
+                    double accel;
+                    found = FuelBudget.Strongest(most, budget, orbitFirst, r => r.Needed, r => r.Plan.IsRough, out accel);
+                    if (found != null)
+                    {
+                        found.Accel = accel;
+                        found.Reason = !(accel < most) ? reason : found.Needed <= budget ? "what the fuel allows" : "the cheapest found";
+                        found.Needed += landing;
+                        found.Later = landing;
+                        found.Available = fuel;
+                        found.Joined = true;
+                        found.StepBody = body;
+                        found.Steps = "fly into orbit around " + NameOf(target) + ", land";
+                    }
+                }
+                else if (found != null)
                 {
                     found.Site = site;
                     found.Joined = mode == Mode.Step;
@@ -1449,6 +1475,7 @@ namespace BrachistochroneNavigator
             var system = new SystemSnapshot(now);
             TransferPlan plan = _plan;
             ITrajectory arrival = plan.Arrival;
+            bool anywhere = target is CelestialBody && _site == null && _trip == null;
             if (!(target is CelestialBody))
             {
                 Orbit orbit = target.GetVessel().orbit;
@@ -1476,7 +1503,7 @@ namespace BrachistochroneNavigator
             _taskFromBelow = false;
             _correcting = true;
             _task = Task.Run(
-                () => Wrap(TransferPlanner.Correct(plan, ship, shipBody, now, targetBody, arrival, system.Bodies, accel, turnTime)),
+                () => Wrap(TransferPlanner.Correct(plan, ship, shipBody, now, targetBody, arrival, system.Bodies, accel, turnTime, anywhere)),
                 _cancel.Token);
             return null;
         }
