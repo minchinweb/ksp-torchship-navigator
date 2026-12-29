@@ -6,7 +6,7 @@ Written 2026-12-27, updated 2026-12-28 after the first flights in KSP. Read this
 
 The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachistochrone") burns: thrust all the way, flip near the middle, arrive at matching speed.
 
-- **Solver** (`src/`, plain C#): works. All 172 tests passed in the last full run.
+- **Solver** (`src/`, plain C#): works. All 195 tests passed in the last full run.
 - **Mod** (`mod/`): builds with no warnings and flies in KSP. See "Tested in KSP" below for what has and has not been checked there.
 - **Autopilot**: partly. SAS in Target mode follows the burn, and the mod sets the thrust, also in the climb, the flip and the landing. The user sets SAS to Target, and opens the throttle to start.
 
@@ -68,7 +68,7 @@ Without KSP's DLLs the mod cannot be compiled, so avoid editing `mod/` there. Th
 
 In this order. Each ends in a test.
 
-1. **Landing after a coast**, and launching straight into one. Both now need a stop in orbit and a second plan. *Check:* one plan from the pad to the Mun's surface on a real rocket's fuel.
+1. Done: launch, coast and landing are now one plan, flown in KSP. Trips to moons of other planets still take two plans.
 2. **A curved entry** (a "reverse J-turn") for landings with air, once arriving while falling has been flown. The planner would need air.
 3. **Stand-off distance** for vessel targets, which plans now meet exactly. *Check:* never closer than the chosen distance.
 4. **Spirals to a vessel**, for weak engines. The spiral must end where the vessel is at that time. *Check:* a 0.1 G rendezvous in low Kerbin orbit from the Mun.
@@ -94,6 +94,7 @@ Later, or with KSP: autopilot, planned path on the map, search for the best depa
 | Launch pad to low Kerbin orbit, stock Kerbal X, no cheats, staged by hand | 100 km | 99.87 x 100.00 km, with 3.1 km/s left |
 | From there to the Mun with a coast, 7.5 h, no cheats | 100 km | 99.14 x 99.84 km, with 2.0 km/s left |
 | From there to the Mun's surface, no cheats | waypoint | 3 m away, with 0.2 km/s left |
+| Launch pad to the Mun's surface from one plan, Kerbal X, no cheats, 8.3 h | waypoint | 1 m away, with 0.24 km/s left |
 
 - Works: planning (under 5 s), SAS following the burn and the flip, throttling down in the flip, holding thrust, corrections, cutting the engine, map markers, both alarm clocks, a plan surviving a restart of KSP, the "Or orbit" buttons, corrections with the target marker unticked, picking a landing site in Waypoint Manager 2.8.1, climbing and landing.
 - The trips to and from the ground had the heat cheat on, because the engine overheats when it burns for 15 minutes. The climb alone was also flown without it, on a flat path, and nothing was lost. Landing on Kerbin was not.
@@ -109,12 +110,14 @@ The launch button in the pad dialog only took clicks near its upper left corner 
 
 ## Newest work (2026-12-28)
 
-Burn, coast, burn (`CoastPlanner`, `Conic`) and the trip planner in the VAB (`EditorPlanner`, `TripEstimate`) are built, tested (191 tests pass) and committed.
+Burn, coast, burn (`CoastPlanner`, `Conic`) and the trip planner in the VAB (`EditorPlanner`, `TripEstimate`) are built, tested (195 tests pass) and committed.
 
 - **VAB window: checked in KSP.** For a stock Kerbal X, a Mun landing and return: needs 7,325 m/s with the engines resting, has 6,757.
 - **Trips with coasts: flown in KSP.** Kerbal X, low Kerbin orbit to the Mun on its own fuel, with staging in the middle of the first burn: 99.14 x 99.84 km for 100 asked. The first attempt failed: KSP closed the throttle in time warp, staging left the burn 50 m/s short, and the correction after it failed without a word. All fixed, with tests.
-- At the edge of the Mun's sphere of influence the plan once jumped to 2,740 m/s and then recovered. It now keeps the old plan in such a case. Not flown since.
+- At the edge of the Mun's sphere of influence the plan once jumped to 2,740 m/s and then recovered. It now keeps the old plan in such a case. Seen working in KSP: the plan held, and a good one came back inside the sphere.
 - **Landing while already falling: flown in KSP.** The same Kerbal X, from Mun orbit, with the thrust limited to 0.23 G by its fuel: 3 m from the waypoint, planned at 1,859 m/s and used 1,803, with 224 left. The last 5 km took about 35 s.
+- **One plan from the pad to the Mun's surface: flown in KSP.** Plan pressed once, SAS set to Target once, throttle opened once, stages dropped by hand. Each step planned the next. The first estimate was 5,295 m/s, with the landing at its cheapest (about 760). The landing itself was planned at 1,876, because it uses what fuel is left to be quicker.
+- Saved in mid-coast, KSP restarted, loaded: the steps, the site and the opened throttle came back, and the landing step was planned as before. SAS must be set to Target again.
 - **Still to fly:** the same on Kerbin, and coasts between planets.
 - Small things seen: a burn that never rests starts as soon as the throttle opens, up to 30 s early, and time warp is only slowed before burns of trips with coasts.
 - Test save: `navtest`. Its quicksave is the Kerbal X landed on the Mun with 224 m/s. Copy `quicksave.sfs` over `persistent.sfs` to start there.

@@ -1197,7 +1197,6 @@ namespace BrachistochroneNavigator
             }
 
             int rest = mode == Mode.Step ? RestAlways : _rest;
-            string steps = _steps;
             Func<Result> direct = () =>
             {
                 double accel;
@@ -1244,7 +1243,7 @@ namespace BrachistochroneNavigator
                 {
                     found.Site = site;
                     found.Joined = mode == Mode.Step;
-                    found.Steps = steps;
+                    found.Steps = "land";
                 }
 
                 if (step != null && rest == RestIfShort && (found == null || found.Needed > budget + landing)) joined = step();
