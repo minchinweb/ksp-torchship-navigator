@@ -42,6 +42,9 @@ namespace TorchshipFlightTest
         private string _lastStatus;
         private long _lastFrame;
         private int? _mostWarp;
+        private ITargetable _goal;
+        private Vector3d _lastSpeed;
+        private double _closest = double.PositiveInfinity;
 
         private void Start()
         {
@@ -83,9 +86,33 @@ namespace TorchshipFlightTest
             _began = Time.realtimeSinceStartup;
             string folder = Text("save", "navtest");
             HighLogic.SaveFolder = folder;
-            Game game = GamePersistence.LoadGame(Text("file", "quicksave"), folder, true, false);
+            Game game;
+            if (Text("newSandbox", "False") == "True")
+            {
+                if (Directory.Exists(KSPUtil.ApplicationRootPath + "saves/" + folder))
+                {
+                    Finish("there is a save called " + folder + " already");
+                    yield break;
+                }
+
+                game = GamePersistence.CreateNewGame(folder, Game.Modes.SANDBOX, GameParameters.GetDefaultParameters(Game.Modes.SANDBOX, GameParameters.Preset.Normal),
+                    "Squad/Flags/default", GameScenes.SPACECENTER, EditorFacility.VAB);
+                GamePersistence.SaveGame(game, "persistent", folder, SaveMode.OVERWRITE);
+            }
+            else game = GamePersistence.LoadGame(Text("file", "quicksave"), folder, true, false);
             GamePersistence.UpdateScenarioModules(game);
             HighLogic.CurrentGame = game;
+            if (_settings.HasValue("editor"))
+            {
+                game.startScene = GameScenes.SPACECENTER;
+                game.Start();
+                while (HighLogic.LoadedScene != GameScenes.SPACECENTER) yield return null;
+                yield return new WaitForSecondsRealtime(5f);
+                foreach (string craft in Text("editor", null).Split(';')) yield return Edit(craft.Trim());
+                Finish("editor done");
+                yield break;
+            }
+
             if (_settings.HasValue("craft"))
             {
                 string craft = Folder + Text("craft", null);
@@ -93,7 +120,9 @@ namespace TorchshipFlightTest
                 game.Start();
                 while (HighLogic.LoadedScene != GameScenes.SPACECENTER) yield return null;
                 yield return new WaitForSecondsRealtime(5f);
-                FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", VesselCrewManifest.FromConfigNode(ConfigNode.Load(craft)));
+                FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", Text("crew", "False") == "True"
+                    ? HighLogic.CurrentGame.CrewRoster.DefaultCrewForVessel(ConfigNode.Load(craft), null, true)
+                    : VesselCrewManifest.FromConfigNode(ConfigNode.Load(craft)));
             }
             else
             {
@@ -128,6 +157,7 @@ namespace TorchshipFlightTest
             CheatOptions.InfiniteElectricity = Text("infinitePower", "False") == "True";
             foreach (ModuleDeployableRadiator radiator in ship.FindPartModulesImplementing<ModuleDeployableRadiator>()) radiator.Extend();
             Switch(ship, overburn);
+            foreach (ModuleEngines engine in ship.FindPartModulesImplementing<ModuleEngines>()) engine.thrustPercentage = (float)Number("thrust", 100.0);
             foreach (ModuleEngines engine in ship.FindPartModulesImplementing<ModuleEngines>()) Note(engine.engineID + " Isp " + engine.atmosphereCurve.Evaluate(0f));
             yield return new WaitForSecondsRealtime(6f);
             while (ship.packed) yield return null;
@@ -140,9 +170,12 @@ namespace TorchshipFlightTest
             var addon = FindObjectOfType<TorchshipNavigatorAddon>();
             _window = (PlannerWindow)typeof(TorchshipNavigatorAddon).GetField("_window", Hidden).GetValue(addon);
             CelestialBody target = FlightGlobals.GetBodyByName(Text("target", "Belisama"));
+            _goal = _settings.HasValue("targetShipAt")
+                ? FlightGlobals.Vessels.First(v => v != ship && v.vesselType == VesselType.Ship && v.situation == Vessel.Situations.ORBITING && v.mainBody.name == Text("targetShipAt", null))
+                : (ITargetable)target;
             Measure(ship);
-            Note(string.Format("{0} t, {1:F2} G, target {2} at {3:E3} m", ship.GetTotalMass(), Rocket.FullAcceleration(ship, false) / 9.80665, target.name,
-                (target.position - ship.GetWorldPos3D()).magnitude));
+            Note(string.Format("{0} t, {1:F4} G, target {2} at {3:E3} m", ship.GetTotalMass(), Rocket.FullAcceleration(ship, false) / 9.80665, _goal.GetName(),
+                (Place(_goal) - ship.GetWorldPos3D()).magnitude));
 
             // What a player does: pick, press Plan, set SAS to Target, open the throttle.
             _window.Visible = true;
@@ -151,7 +184,7 @@ namespace TorchshipFlightTest
             Set("_turnText", Text("turnTime", "10"));
             Set("_picked", target);
             Set("_pickedSite", _settings.HasValue("latitude") ? new LandingSite(target, Number("latitude", 0.0), Number("longitude", 0.0), "test site") : null);
-            FlightGlobals.fetch.SetVesselTarget(null, true);
+            FlightGlobals.fetch.SetVesselTarget(_goal as Vessel, true);
             _logging = true;
             Set("_engage", true);
             Set("_newPlan", true);
@@ -159,7 +192,7 @@ namespace TorchshipFlightTest
             float pressed = Time.realtimeSinceStartup;
             object problem = null;
             if (_settings.HasValue("plan")) Restore(ship, target);
-            else problem = Call("Start", target, Call("TargetSite"), Enum.ToObject(mode, 0));
+            else problem = Call("Start", _goal, Call("TargetSite"), Enum.ToObject(mode, 0));
             if (problem != null) Note("Plan: " + problem);
             while (Get<object>("_task") != null) yield return null;
             var plan = Get<TransferPlan>("_plan");
@@ -187,6 +220,7 @@ namespace TorchshipFlightTest
             int stop = 0;
             double resume = 0.0;
             float limit = Time.realtimeSinceStartup + (float)Number("limit", 900.0);
+            float nextStage = 0f;
             string lastBody = ship.mainBody.name;
             while (Time.realtimeSinceStartup < limit)
             {
@@ -207,6 +241,8 @@ namespace TorchshipFlightTest
                 plan = Get<TransferPlan>("_plan");
                 if (plan == null)
                 {
+                    Note(string.Format("last speed over the ground {0:F2} m/s, {1} parts of {2}, closest to target {3:F0} m, now {4:F0} m at {5:F2} m/s", _lastSpeed.magnitude, ship.parts.Count,
+                        _parts.Length, _closest, (Place(_goal) - ship.GetWorldPos3D()).magnitude, (_goal.GetObtVelocity() - ship.obt_velocity).magnitude));
                     Note(string.Format("orbit {0}: {1:F2} x {2:F2} km, {3}", ship.mainBody.name, ship.orbit.PeA / 1000.0, ship.orbit.ApA / 1000.0, ship.situation));
                     Picture("end");
                     yield return new WaitForSecondsRealtime(3f);
@@ -242,6 +278,16 @@ namespace TorchshipFlightTest
                     // The most warp until the next stop.
                     string[] warps = Text("warps", string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                     if (stop <= warps.Length) _mostWarp = int.Parse(warps[stop - 1], CultureInfo.InvariantCulture);
+                }
+
+                if (Text("stage", "False") == "True" && Time.realtimeSinceStartup > nextStage && !ship.packed && now < plan.ArrivalTime && ship.ctrlState.mainThrottle > 0f
+                    && (!ship.FindPartModulesImplementing<ModuleEngines>().Any(e => e.EngineIgnited && !e.flameout) ||
+                        ship.FindPartModulesImplementing<ModuleEngines>().Any(e => e.EngineIgnited && e.flameout)))
+                {
+                    KSP.UI.Screens.StageManager.ActivateNextStage();
+                    nextStage = Time.realtimeSinceStartup + 2f;
+                    Note("dropped a stage, " + ship.parts.Count + " parts left");
+                    Measure(ship);
                 }
 
                 Warp(ship, plan, now);
@@ -420,6 +466,35 @@ namespace TorchshipFlightTest
             Finish("reloaded");
         }
 
+        private static Vector3d Place(ITargetable target)
+        {
+            var ship = target as Vessel;
+            return ship != null ? ship.GetWorldPos3D() : ((CelestialBody)target).position;
+        }
+
+        /// <summary>Opens a craft in the VAB, and compares KSP's figures with the mod's. Leaves a picture of an estimate.</summary>
+        private IEnumerator Edit(string craft)
+        {
+            EditorDriver.StartAndLoadVessel(Folder + craft, EditorFacility.VAB);
+            while (!HighLogic.LoadedSceneIsEditor || EditorLogic.fetch == null || EditorLogic.fetch.ship == null || EditorLogic.fetch.ship.Count == 0) yield return null;
+            yield return new WaitForSecondsRealtime(8f);
+            ShipConstruct ship = EditorLogic.fetch.ship;
+            Note(ship.shipName + ", KSP: " + string.Join("; ", ship.vesselDeltaV.OperatingStageInfo.Select(
+                i => string.Format("stage {0}: {1:E4} m/s, {2:F1} kN, {3:F1} t", i.stage, i.deltaVinVac, i.thrustVac, i.startMass)).ToArray()));
+            Note("mod: " + string.Join("; ", Rocket.Stages(ship.vesselDeltaV).Select(i => string.Format("{0:E4} m/s, {1:F2} m/s2", i.DeltaV, i.Accel)).ToArray()));
+            var planner = FindObjectOfType<EditorPlanner>();
+            Action<string, object> set = (field, value) => typeof(EditorPlanner).GetField(field, Hidden | BindingFlags.Static).SetValue(planner, value);
+            set("_visible", true);
+            set("_to", FlightGlobals.GetBodyByName(Text("target", "Duna")));
+            set("_land", Text("land", "False") == "True");
+            typeof(EditorPlanner).GetMethod("Estimate", Hidden).Invoke(planner, new object[] { Rocket.Stages(ship.vesselDeltaV) });
+            while (typeof(EditorPlanner).GetField("_task", Hidden).GetValue(planner) != null) yield return null;
+            yield return new WaitForSecondsRealtime(1f);
+            Note("estimate: " + typeof(EditorPlanner).GetField("_status", Hidden).GetValue(planner));
+            Picture(ship.shipName.Replace(' ', '-'));
+            yield return new WaitForSecondsRealtime(2f);
+        }
+
         private double Off(Vessel ship)
         {
             Vector3d wanted;
@@ -440,6 +515,9 @@ namespace TorchshipFlightTest
             if (!_logging || _window == null) return;
             Vessel ship = FlightGlobals.ActiveVessel;
             if (ship == null || ship.rootPart == null) return;
+
+            if (!ship.LandedOrSplashed) _lastSpeed = ship.srf_velocity;
+            _closest = Math.Min(_closest, (Place(_goal) - ship.GetWorldPos3D()).magnitude);
 
             // Corrections: how long each takes, by the frames in which it starts and ends.
             bool planning = Get<object>("_task") != null;
@@ -475,13 +553,12 @@ namespace TorchshipFlightTest
             _bentMost = Math.Max(_bentMost, _bent);
             Heat(ship);
             var plan = Get<TransferPlan>("_plan");
-            CelestialBody target = FlightGlobals.GetBodyByName(Text("target", "Belisama"));
             _log.WriteLine(string.Format(CultureInfo.InvariantCulture,
                 "{0:F3},{1:R},{2:F1},{3},{4},{5:R},{6:R},{7:E4},{8:F3},{9:F4},{10:F4},{11:F3},{12},{13:E2},{14},{15},{16:F0},{17:R},{18:R},{19:E5},{20:E6},{21},{22:R},{23:R}",
                 Time.realtimeSinceStartup - _began, Planetarium.GetUniversalTime(), 1000f * Time.unscaledDeltaTime, TimeWarp.CurrentRate, ship.mainBody.name,
                 ship.orbit.radius, ship.obt_speed, ship.orbit.eccentricity, ship.GetTotalMass(), ship.ctrlState.mainThrottle, Rocket.FullAcceleration(ship, false),
                 Off(ship), ship.parts.Count, _bent, _corrections, _failed, _slowest, plan != null ? plan.ArrivalTime : 0.0, plan?.FlipTime ?? 0.0,
-                plan != null ? plan.DeltaV : 0.0, (target.position - ship.GetWorldPos3D()).magnitude, ship.packed,
+                plan != null ? plan.DeltaV : 0.0, (Place(_goal) - ship.GetWorldPos3D()).magnitude, ship.packed,
                 Amount(ship, "FusionPellets"), Amount(ship, "Water")));
         }
 

@@ -79,7 +79,12 @@ namespace TorchshipNavigator
         }
 
         /// <summary>Distance of the ground, or of the sea, from the body's centre (m).</summary>
-        public double GroundRadius => Body.Radius + Math.Max(0.0, Body.TerrainAltitude(_latitude, _longitude));
+        public double GroundRadius => Body.Radius + GroundHeight;
+
+        /// <summary>Air pressure at the ground (kPa). 0 without air.</summary>
+        public double GroundPressure => Body.atmosphere ? Body.GetPressure(GroundHeight) : 0.0;
+
+        private double GroundHeight => Math.Max(0.0, Body.TerrainAltitude(_latitude, _longitude));
 
         /// <summary>
         /// Place above the site where the burn ends and the descent starts, turning with the ground. The ship
@@ -95,8 +100,9 @@ namespace TorchshipNavigator
         /// <summary>
         /// Thrust acceleration to descend with now, in world axes (m/s²).
         /// </summary>
-        public Vector3d DescentThrust(Vessel vessel, double fullAccel, out double height)
+        public Vector3d DescentThrust(Vessel vessel, out double height)
         {
+            double fullAccel = Rocket.DescentAcceleration(vessel, GroundPressure);
             Vector3d up = (vessel.CoMD - Body.position).normalized;
             height = Height(vessel, up);
             Vector3d toSite = Body.GetWorldSurfacePosition(_latitude, _longitude, vessel.altitude) - vessel.CoMD;

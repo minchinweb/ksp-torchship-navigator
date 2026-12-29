@@ -82,7 +82,7 @@ namespace TorchshipNavigator
                 _lines.Clear();
                 _lines.AddRange(_task.Result);
                 _status = _lines.Any(l => l.TooWeak)
-                    ? "The engines are too weak for a launch or landing marked n/a."
+                    ? "The engines are too weak for a launch or landing marked n/a. Air weakens engines."
                     : _lines.Any(l => double.IsNaN(l.Resting))
                     ? "No way found for a part marked n/a. For a moon of another planet, plan to the planet first."
                     : "Add some 10% to spare.";
@@ -201,10 +201,11 @@ namespace TorchshipNavigator
 
         private static string NameOf(CelestialBody body) => body.bodyDisplayName.LocalizeRemoveGender();
 
-        private static List<Stage> Stages()
+        /// <param name="ground">Gives the thrust in the air on the ground there, instead of in vacuum.</param>
+        private static List<Stage> Stages(CelestialBody ground = null)
         {
             ShipConstruct ship = EditorLogic.fetch != null ? EditorLogic.fetch.ship : null;
-            return ship != null ? Rocket.Stages(ship.vesselDeltaV) : new List<Stage>();
+            return ship != null ? Rocket.Stages(ship.vesselDeltaV, ground != null && ground.atmosphere ? ground.GetPressure(0.0) : 0.0) : new List<Stage>();
         }
 
         private void Estimate(List<Stage> stages)
@@ -221,6 +222,12 @@ namespace TorchshipNavigator
                 double.TryParse(_typed, out gees);
                 stages = new List<Stage> { new Stage(gees * StandardGravity, double.PositiveInfinity) };
             }
+
+            // Air can take most of an engine's thrust, so the ground needs its own check.
+            List<Stage> fromGround = Stages(_from);
+            List<Stage> toGround = Stages(_to);
+            if (fromGround.Count == 0) fromGround = stages;
+            if (toGround.Count == 0) toGround = stages;
 
             double now = Planetarium.GetUniversalTime();
             var system = new SystemSnapshot(now);
@@ -267,7 +274,9 @@ namespace TorchshipNavigator
 
                 if (ground)
                 {
-                    TripPart launch = TripEstimate.Launch(from, fromSurface, startRadius, now, accel());
+                    TripPart launch = CanLift(fromGround, used, from, fromSurface)
+                        ? TripEstimate.Launch(from, fromSurface, startRadius, now, accel())
+                        : new TripPart("Launch from " + from.Name, double.NaN, 0.0, 0.0);
                     add(launch, launch);
                     lines[lines.Count - 1].TooWeak = double.IsNaN(launch.DeltaV);
                 }
@@ -275,21 +284,27 @@ namespace TorchshipNavigator
                 if (!same) travel(from, startRadius, to, endRadius);
                 if (land)
                 {
-                    TripPart landing = TripEstimate.Landing(to, toSurface, endRadius, accel());
+                    TripPart landing = TripEstimate.Landing(to, toSurface, endRadius, TransferPlanner.ThrustShare * Staging.AccelAfter(toGround, used));
                     add(landing, landing);
                     lines[lines.Count - 1].TooWeak = double.IsNaN(landing.DeltaV);
                 }
 
                 if (back && land)
                 {
-                    TripPart launch = TripEstimate.Launch(to, toSurface, endRadius, now, accel());
+                    TripPart launch = CanLift(toGround, used, to, toSurface)
+                        ? TripEstimate.Launch(to, toSurface, endRadius, now, accel())
+                        : new TripPart("Launch from " + to.Name, double.NaN, 0.0, 0.0);
                     add(launch, launch);
+                    lines[lines.Count - 1].TooWeak = double.IsNaN(launch.DeltaV);
                 }
 
                 if (back && !same) travel(to, endRadius, from, startRadius);
                 return lines;
             });
         }
+
+        private static bool CanLift(List<Stage> onGround, double used, SystemBody body, Surface surface) =>
+            Staging.AccelAfter(onGround, used) > body.Mu / (surface.Ground * surface.Ground);
 
         private static Surface SurfaceOf(CelestialBody body) =>
             new Surface(body.Radius, body.rotates ? body.rotationPeriod : 0.0, SystemSnapshot.DensityOf(body));

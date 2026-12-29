@@ -433,7 +433,7 @@ namespace TorchshipNavigator
             if (IsDescending(Planetarium.GetUniversalTime()))
             {
                 double above;
-                Vector3d thrust = _site.DescentThrust(vessel, Rocket.FullAcceleration(vessel, true), out above);
+                Vector3d thrust = _site.DescentThrust(vessel, out above);
                 direction = thrust.magnitude > 0.0 ? thrust.normalized : (vessel.CoMD - vessel.mainBody.position).normalized;
                 return true;
             }
@@ -731,7 +731,7 @@ namespace TorchshipNavigator
         {
             double height;
             double full = Rocket.FullAcceleration(vessel, true);
-            Vector3d thrust = _site.DescentThrust(vessel, full, out height);
+            Vector3d thrust = _site.DescentThrust(vessel, out height);
             bool aligned = Vector3d.Angle(thrust, vessel.ReferenceTransform.up) < Descent.MostError * 180.0 / Math.PI;
             return full > 0.0 && aligned ? Math.Min(1.0, thrust.magnitude / full) : 0.0;
         }
@@ -890,7 +890,7 @@ namespace TorchshipNavigator
         {
             Vessel vessel = FlightGlobals.ActiveVessel;
             double height;
-            _site.DescentThrust(vessel, Rocket.FullAcceleration(vessel, true), out height);
+            _site.DescentThrust(vessel, out height);
             GUILayout.Label(string.Format("Height: {0:N0} m", height));
             GUILayout.Label(string.Format("Falling at: {0:F1} m/s", -vessel.verticalSpeed));
             GUILayout.Label(string.Format("Site: {0:N0} m away", _site.DistanceFrom(vessel)));
@@ -1153,14 +1153,22 @@ namespace TorchshipNavigator
             {
                 if (!body.hasSolidSurface) return "There is no ground to land on.";
                 double ground = body.GeeASL * StandardGravity;
-                double full = weakest > 0.0 ? weakest : typed * StandardGravity;
-                if (full < LandingThrust * ground) return "The engines are too weak to land there.";
+                double inAir = Rocket.LastStageShareAt(vessel, site.GroundPressure);
+                double full = inAir * (weakest > 0.0 ? weakest : typed * StandardGravity);
+                if (full < LandingThrust * ground)
+                {
+                    return inAir < 0.8
+                        ? string.Format("The engines are too weak to land there. The air leaves them {0:P0} of their thrust.", inAir)
+                        : "The engines are too weak to land there.";
+                }
 
                 SystemBody targetBody = system[body];
                 double above = targetBody.KeepOutRadius + HandoverMargin;
                 site.FallSpeed = Descent.EntrySpeed(above - site.GroundRadius, ground, full, body.atmosphere);
+
+                // The fuel is counted by what it does in vacuum. In air it does less.
                 landing = Descent.Cost(
-                    above - site.GroundRadius, site.FallSpeed, body.gravParameter, site.GroundRadius, full, SystemSnapshot.DensityOf(body));
+                    above - site.GroundRadius, site.FallSpeed, body.gravParameter, site.GroundRadius, full, SystemSnapshot.DensityOf(body)) / inAir;
                 ITrajectory hover = site.HoverPoint(above, now);
                 burn = (from, at, longest, accel) => TransferPlanner.ToRendezvous(
                     from, shipBody, at, longest, targetBody, hover, system.Bodies, accel, threads, cancel.Token);
