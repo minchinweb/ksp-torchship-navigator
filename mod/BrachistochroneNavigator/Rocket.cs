@@ -19,8 +19,12 @@ namespace BrachistochroneNavigator
             double next = 0.0;
             foreach (Part part in vessel.parts)
             {
+                // An engine with two modes has a module for each, of which one counts.
+                MultiModeEngine modes = part.FindModuleImplementing<MultiModeEngine>();
+                string mode = modes == null ? null : modes.runningPrimary ? modes.primaryEngineID : modes.secondaryEngineID;
                 foreach (ModuleEngines engine in part.FindModulesImplementing<ModuleEngines>())
                 {
+                    if (mode != null && engine.engineID != mode) continue;
                     double thrust = engine.maxThrust * engine.thrustPercentage / 100.0;
                     if (here) thrust *= engine.atmosphereCurve.Evaluate((float)vessel.staticPressurekPa / 101.325f) / engine.atmosphereCurve.Evaluate(0f);
                     if (engine.EngineIgnited && !engine.flameout) running += thrust;
