@@ -1197,6 +1197,9 @@ namespace BrachistochroneNavigator
             }
 
             int rest = mode == Mode.Step ? RestAlways : _rest;
+
+            // Between planets, a burn all the way takes about a minute to rule out.
+            if (rest == RestIfShort && (coast != null || step != null) && FuelBudget.IsHopeless(budget, distance)) rest = RestAlways;
             Func<Result> direct = () =>
             {
                 double accel;

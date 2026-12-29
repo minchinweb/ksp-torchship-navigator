@@ -20,6 +20,12 @@ namespace BrachistochroneSolver
         private const double LeastAccel = 0.02 * 9.80665;
 
         /// <summary>
+        /// Whether a burn all the way over a distance costs far more than the budget, however weak the thrust.
+        /// Then trying is a waste of time.
+        /// </summary>
+        public static bool IsHopeless(double budget, double distance) => Math.Sqrt(LeastAccel * distance) > budget;
+
+        /// <summary>
         /// Plans with full thrust, and with less for as long as the plan needs more than the budget. Returns
         /// the cheapest plan found when none fits, and null when there is no plan at all.
         /// </summary>

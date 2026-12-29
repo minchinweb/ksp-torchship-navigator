@@ -19,6 +19,17 @@ namespace BrachistochroneSolver.Tests
         }
 
         [Theory]
+        [InlineData(3000.0, 1.2e7, false)] // To the Mun, which such a budget can pay for.
+        [InlineData(3500.0, 4.7e7, false)] // To Minmus the weakest burn costs about 6,070. Give up below half of that.
+        [InlineData(2500.0, 4.7e7, true)]
+        [InlineData(6000.0, 7.0e9, true)] // To Duna at its nearest.
+        [InlineData(double.PositiveInfinity, 7.0e9, false)]
+        public void IsHopeless_OnlyBetweenPlanets(double budget, double distance, bool hopeless)
+        {
+            Assert.Equal(hopeless, FuelBudget.IsHopeless(budget, distance));
+        }
+
+        [Theory]
         [InlineData(double.PositiveInfinity, 1.0, true)]
         [InlineData(30000.0, 1.0, true)] // More than the 19 km/s that 1 G costs.
         [InlineData(12000.0, 0.3, true)]
