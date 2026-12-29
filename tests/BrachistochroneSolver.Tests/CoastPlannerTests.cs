@@ -142,6 +142,28 @@ namespace BrachistochroneSolver.Tests
             Assert.InRange(parts[5].DeltaV, 15000.0, 30000.0);
         }
 
+        // Windows to Duna come every 909 days. The planner once waited for the second to save some 40 m/s.
+        [Theory]
+        [InlineData(0.25)]
+        [InlineData(2.8)]
+        [InlineData(3.9)]
+        [InlineData(4.7)]
+        public void Trip_TakesTheFirstGoodWindow(double part)
+        {
+            const double day = 21600.0;
+            const double round = 909.0 * day;
+            Dictionary<string, SystemBody> bodies = StockSystem.CreateWithDuna();
+            SystemBody kerbin = bodies["Kerbin"];
+            double now = StartTime + part * round;
+            var orbit = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 6.8e5, 1.0), kerbin.Mu, now);
+            CoastTrip? trip = CoastPlanner.Plan(orbit, orbit.Period, kerbin, now, bodies["Duna"], 4.2e5, new List<SystemBody>(bodies.Values), 1.5 * OneG);
+            Assert.NotNull(trip);
+            double wait = trip!.Legs[0].Plan.StartTime - now;
+            _output.WriteLine($"window: from {part}, {trip.DeltaV:F0} m/s, waits {wait / day:F0} days, takes {(trip.ArrivalTime - now - wait) / day:F0}");
+            Assert.InRange(wait, 0.0, 1.02 * round);
+            Assert.InRange(trip.DeltaV, 1500.0, 1900.0);
+        }
+
         // Cost: about what the usual Δv maps say, for kicks with no losses (m/s).
         [Theory]
         [InlineData("Kerbin", 7.0e5, "Kerbin", 2.6e6, 1.5, 900.0, 1100.0)]
@@ -152,11 +174,13 @@ namespace BrachistochroneSolver.Tests
         [InlineData("Minmus", 1.0e5, "Kerbin", 7.0e5, 1.0, 1000.0, 1300.0)]
         [InlineData("Mun", 3.0e5, "Minmus", 1.0e5, 1.0, 250.0, 900.0)]
         [InlineData("Kerbin", 7.0e5, "Jool", 1.0e7, 2.0, 1900.0, 5500.0)]
+        [InlineData("Kerbin", 6.8e5, "Duna", 4.2e5, 1.6, 1500.0, 1900.0)]
         public void Trip_EndsInTheRequestedOrbit(string from, double startRadius, string to, double endRadius, double gees, double least, double most)
         {
-            SystemBody home = _bodies[from];
-            SystemBody target = _bodies[to];
-            var bodies = new List<SystemBody>(_bodies.Values);
+            Dictionary<string, SystemBody> all = to == "Duna" ? StockSystem.CreateWithDuna() : _bodies;
+            SystemBody home = all[from];
+            SystemBody target = all[to];
+            var bodies = new List<SystemBody>(all.Values);
             double accel = gees * OneG;
             var orbit = new KeplerOrbit(StockSystem.Circular(home.Mu, startRadius, 1.0), home.Mu, StartTime);
             var clock = Stopwatch.StartNew();

@@ -105,6 +105,9 @@ namespace BrachistochroneSolver
 
         private const int Finalists = 6;
 
+        // A trip may cost this share more to leave one round of departure windows sooner.
+        private const double WaitWorth = 0.05;
+
         /// <summary>Cheapest trip, or null when none is found.</summary>
         /// <param name="ship">Ship's orbit relative to <paramref name="from"/>.</param>
         /// <param name="period">Time for one revolution of that orbit (s).</param>
@@ -517,7 +520,8 @@ namespace BrachistochroneSolver
                     if (best.Count == count) break;
                 }
 
-                return best.OrderBy(c => c.Cost);
+                double worth = _from == _centre || ends ? 0.0 : WaitWorth / wait;
+                return best.OrderBy(c => c.Cost * (1.0 + worth * (c.Leave - _earliest)));
             }
 
             private double Synodic()

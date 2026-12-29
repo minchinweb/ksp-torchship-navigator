@@ -1246,7 +1246,7 @@ namespace BrachistochroneNavigator
                 {
                     found.Site = site;
                     found.Joined = mode == Mode.Step;
-                    found.Steps = "land";
+                    found.Steps = site != null ? "land" : "coast to " + NameOf(target);
                 }
 
                 if (step != null && rest == RestIfShort && (found == null || found.Needed > budget + landing)) joined = step();

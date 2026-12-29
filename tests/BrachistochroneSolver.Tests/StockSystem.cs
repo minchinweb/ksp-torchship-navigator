@@ -14,6 +14,7 @@ namespace BrachistochroneSolver.Tests
             ["Kerbin"] = 84159286.0,
             ["Mun"] = 2429559.1,
             ["Minmus"] = 2247428.4,
+            ["Duna"] = 47921949.0,
             ["Jool"] = 2.4559852e9,
             ["Laythe"] = 3723645.8,
         };
@@ -29,6 +30,14 @@ namespace BrachistochroneSolver.Tests
             Add(bodies, "Minmus", "Kerbin", 1.7658e9, 6.6e4, 4.7e7, 0.0, 6.0, 78.0);
             Add(bodies, "Jool", "Sun", 2.82528e14, 6.2e6, 68.77356e9, 0.05, 1.304, 52.0);
             Add(bodies, "Laythe", "Jool", 1.962e12, 5.5e5, 2.7184e7, 0.0, 0.0, 0.0);
+            return bodies;
+        }
+
+        /// <summary>The same with Duna. Apart, because it would change what the other tests measure.</summary>
+        public static Dictionary<string, SystemBody> CreateWithDuna()
+        {
+            Dictionary<string, SystemBody> bodies = Create();
+            Add(bodies, "Duna", "Sun", 3.0136321e11, 3.7e5, 20.726155264e9, 0.051, 0.06, 135.5);
             return bodies;
         }
 
