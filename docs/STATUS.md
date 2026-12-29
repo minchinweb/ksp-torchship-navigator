@@ -100,6 +100,9 @@ When the fuel does not cover a burn that never rests, or when the player asks, `
 - **Burns.** Each kick becomes a burn that joins the coasting path at a set time, with `SolveBraking`. If it cannot catch up, as after staging, it only matches the speed (`SolveVelocity`).
 - **On the way** (`CoastPlanner.Continue`) the rest is planned again after each burn, on entering another sphere of influence, and after two thirds of each coast. Corrections under 0.15 m/s wait.
 - **In the mod**, `PlannerWindow.FollowTrip` does that, slows time warp before burns, and opens the throttle for them once the player has opened it.
+- **Departure.** The search prefers an earlier window that costs up to 5% more per round of windows. It leaves out burns all the way when the distance alone rules them out (`FuelBudget.IsHopeless`).
+- **Trips in steps** (`PlannerWindow.StepTo`): launch into a low orbit, coast to an orbit around the destination, land. Each step is planned when the one before it is over. The cost shown is that of all the steps left, with the landing at its cheapest.
+- **Burns in time warp**, with the mod Background Thrust: `PlannerWindow.HoldInWarp` sets the throttle, and `SlowWarp` stops time warp before the start, the flip and the arrival.
 - **Before launch**, `TripEstimate` and the window in the VAB and SPH (`EditorPlanner`) add up a trip's parts.
 
 ## Climbing
@@ -117,7 +120,7 @@ When the fuel does not cover a burn that never rests, or when the player asks, `
 ## Known shortcuts in the shipped path
 
 - **Weak engines spiral.** When no direct burn works, `TransferPlanner` adds a `Spiral`: out along the direction of travel until thrust is twice gravity, and the same in reverse on arrival. Corrections keep the ship on it. Tested at 0.05 and 0.1 G. Weaker engines may need a spiral wider than the body's sphere of influence, which is not checked.
-- **Coasts only between orbits.** Landing and launching still use burns that never rest, or stop in orbit first. A moon of another planet needs two plans.
+- **Trips with a launch or a landing stop in orbit in between.** One plan covers all the steps. A moon of another planet still needs two plans.
 - **No spirals to a vessel.** Meeting a ship in low orbit with a weak engine still gives a rough plan.
 - **Gravity differs a little from KSP.** The planner lets the bodies on the way pull all the time. KSP switches between them at spheres of influence. Corrections should absorb this.
 - **Arrival orbits** are circular, in the plane and direction of the target's own orbit.

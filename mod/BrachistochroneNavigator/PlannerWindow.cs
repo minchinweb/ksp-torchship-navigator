@@ -33,6 +33,9 @@ namespace BrachistochroneNavigator
         private const double FlipLead = 20.0;
         private const double ArrivalLead = 60.0;
 
+        // Furthest that the ship may point from the burn in time warp (degrees).
+        private const double MostOffInWarp = 2.0;
+
         // Real time that must be left at a rate of time warp, or else a slower one is chosen (s).
         private const double WarpStep = 5.0;
 
@@ -351,7 +354,22 @@ namespace BrachistochroneNavigator
         public void HoldInWarp()
         {
             if (!ThrustsInWarp || _throttled == null || !_throttled.packed || !HasPlanFor(_throttled) || _planFromBelow) return;
-            if (TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRateIndex > 0) HoldThrust(_throttled.ctrlState);
+            if (TimeWarp.WarpMode != TimeWarp.Modes.HIGH || TimeWarp.CurrentRateIndex == 0) return;
+            HoldThrust(_throttled.ctrlState);
+
+            Vector3d direction;
+            bool off = TryGetDirection(out direction) && Vector3d.Angle(direction, _throttled.ReferenceTransform.up) > MostOffInWarp;
+            if (off && _throttled.ctrlState.mainThrottle > 0f) ReadSasAgain(_throttled);
+        }
+
+        /// <summary>
+        /// Background Thrust keeps the heading that SAS had when the game was last saved outside of time warp, also
+        /// when SAS has been set to Target since.
+        /// </summary>
+        private static void ReadSasAgain(Vessel vessel)
+        {
+            VesselModule module = vessel.vesselModules.FirstOrDefault(m => m != null && m.GetType().Name == "BackgroundThrustVessel");
+            module?.GetType().GetMethod("RefreshTargetHeading", Type.EmptyTypes)?.Invoke(module, null);
         }
 
         /// <summary>
