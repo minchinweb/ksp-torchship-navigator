@@ -1,4 +1,4 @@
-# KSP Brachistochrone Navigator: Design
+# Torchship Navigator: Design
 
 ## Goal
 

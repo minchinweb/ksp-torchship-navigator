@@ -1,0 +1,20 @@
+identifier: TorchshipNavigator
+name: Torchship Navigator
+abstract: Plan and fly brachistochrone trips. Speed up, flip, brake, and arrive.
+author: MinchinWeb
+$kref: '#/ckan/github/MinchinWeb/ksp-torchship-navigator'
+$vref: '#/ckan/ksp-avc'
+license: MIT
+tags:
+  - plugin
+  - control
+  - information
+recommends:
+  - name: BackgroundThrust
+suggests:
+  - name: WaypointManager
+  - name: KerbalAlarmClock
+  - name: KSPCommunityFixes
+install:
+  - find: TorchshipNavigator
+    install_to: GameData

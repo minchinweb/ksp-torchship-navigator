@@ -1,12 +1,12 @@
-namespace BrachistochroneNavigator
+namespace TorchshipNavigator
 {
     /// <summary>Keeps the planner's settings and plan in the save file.</summary>
     [KSPScenario(ScenarioCreationOptions.AddToAllGames, GameScenes.FLIGHT)]
-    public sealed class PlanScenario : ScenarioModule
+    public sealed class TorchshipScenario : ScenarioModule
     {
         private ConfigNode _loaded;
 
-        public static PlanScenario Instance { get; private set; }
+        public static TorchshipScenario Instance { get; private set; }
 
         /// <summary>The window to save. Set by the addon.</summary>
         public PlannerWindow Window { get; set; }

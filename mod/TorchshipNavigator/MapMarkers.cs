@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace BrachistochroneNavigator
+namespace TorchshipNavigator
 {
     /// <summary>Draws the burn direction and the real destination over the map view.</summary>
     public static class MapMarkers

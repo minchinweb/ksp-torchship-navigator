@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace BrachistochroneNavigator
+namespace TorchshipNavigator
 {
     /// <summary>
     /// A stand-in target far away in the direction to burn. KSP's target marker shows it, and SAS and other
@@ -12,7 +12,7 @@ namespace BrachistochroneNavigator
         private const float Distance = 1.0e6f;
 
         private readonly Vessel _vessel;
-        private readonly GameObject _point = new GameObject("BrachistochroneBurnTarget");
+        private readonly GameObject _point = new GameObject("TorchshipBurnTarget");
 
         public BurnTarget(Vessel vessel)
         {

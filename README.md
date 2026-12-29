@@ -1,10 +1,64 @@
-# KSP Brachistochrone Navigator
+# Torchship Navigator
 
-A planner for constant-acceleration (brachistochrone) burns in Kerbal Space Program.
+Plan and fly brachistochrone trips in Kerbal Space Program: speed up for the first half, flip, and brake for the second. No transfer windows, just a very good engine.
 
-Work in progress. See [docs/DESIGN.md](docs/DESIGN.md) for scope and design.
+![Toolbar icon](GameData/TorchshipNavigator/Icons/toolbar.png)
 
-## Build
+## What it does
+
+- **Plans a trip while you wait.** Pick a planet, a moon or a ship in orbit, and press **Plan**. Most plans take a few seconds, for weak engines up to half a minute.
+- **Corrects it on the way.** It plans again all the time during the burn, each time in some milliseconds, so the ship ends up where the target will be.
+- **Aims and throttles.** SAS in Target mode follows the burn, through the flip too, and the mod sets the thrust.
+- **Lands.** Activate navigation to a waypoint, and it plans down to that place.
+- **Also flies ordinary rockets.** Let the engines rest on the way, and it plans burn, coast, burn, from the launch pad on if you like.
+- **Checks your fuel**, in flight and in the VAB, before you go.
+- **Goes to other stars**, with a planet pack that has them.
+
+## Installing
+
+Needs KSP 1.12.5. Unzip a [release](https://github.com/MinchinWeb/ksp-torchship-navigator/releases), and copy its `GameData/TorchshipNavigator` folder into KSP's `GameData`.
+
+| Mod | Why |
+|---|---|
+| [Background Thrust](https://github.com/Phantomical/BackgroundThrust) (needs Module Manager and HarmonyKSP) | **Recommended.** Without it KSP shuts engines down in high time warp, and a trip of days takes days |
+| [Waypoint Manager](https://github.com/linuxgurugamer/WaypointManager) | Optional. Set waypoints to land at |
+| Kerbal Alarm Clock | Optional. An alarm before the flip. The stock alarm clock works too |
+
+You also need an engine that can burn for hours: a torch drive from a parts mod. With stock engines, let them rest on the way.
+
+## Your first trip
+
+1. Get into orbit with a ship that has plenty of Δv, and SAS of level 3 (a pilot with three stars, or a probe core such as the RC-L01). Large reaction wheels help with the flip.
+2. Open the window with the toolbar button: two orbits joined by an orange line.
+3. Under **Or orbit**, step to the body you want and click its name. Or set a ship as KSP's target. Set the orbit altitude.
+4. Under **Engines may rest on the way**, choose whether the engines burn all the way.
+5. Press **Plan**. Check the arrival time, and that the fuel is enough.
+6. Turn SAS on and set it to **Target**. The target marker now shows where to point.
+7. When the nose is on the marker and it is time to start, open the throttle fully. The mod turns it down to what the plan needs.
+8. Use time warp. The mod cuts the engines on arrival.
+
+In the VAB and SPH, the same button opens a planner that compares what a trip needs with what your ship has.
+
+## Good to know
+
+- **There is no autopilot button yet.** You set SAS to Target and open the throttle yourself, and drop stages by hand.
+- **Set SAS to Target again after loading** a save in the middle of a trip. The plan itself comes back.
+- **While a plan runs, KSP's target is the burn direction.** Your own target comes back on arrival.
+- **Arrival orbits are circular**, in the plane of the target's own orbit.
+- **A ship is met exactly**, at no distance and no speed. Take over in time.
+- **For a moon of another planet, starting from the ground**, plan to its planet first.
+- **Watch the heat.** A strong engine in time warp can overheat the part next to it. Add radiators.
+- **Very far stars can freeze KSP.** A bug in KSP itself stops the game on arrival at a star about a light-year away. It happened at 1.5×10¹⁶ m and not at 2.6×10¹⁴ m or less. Details in [docs/INTERSTELLAR.md](docs/INTERSTELLAR.md).
+- **Not tested** with Principia.
+
+## Building
 
 - Solver tests: `dotnet test tests/BrachistochroneSolver.Tests -c Release`
-- Mod: `dotnet build mod/BrachistochroneNavigator -c Release` (deploys the DLL to the clean KSP copy at `KSP-dev-stock\` in this repository, not tracked by git)
+- Mod: `dotnet build mod/TorchshipNavigator -c Release -p:KspDevCopy=<your KSP folder>`. This also copies the mod into that KSP. Without `KspDevCopy` it uses `KSP-dev-stock` in this folder.
+- Release zip, in `releases/`: add `-t:ReleaseZip`
+
+How it works, and what has been tested: [docs/HANDOFF.md](docs/HANDOFF.md).
+
+## Licence
+
+[MIT](LICENSE). Made by MinchinWeb, with much of the code written by Claude.

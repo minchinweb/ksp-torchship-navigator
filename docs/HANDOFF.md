@@ -12,10 +12,10 @@ The goal is a KSP 1.12.5 mod that plans and flies constant-acceleration ("brachi
 
 ## Getting the code
 
-The repository is private on GitHub, so sign in as its owner first (`gh auth login`). The branch is `master`.
+The branch is `master`.
 
 ```powershell
-gh repo clone minchinweb/ksp-brachistochrone-nav
+gh repo clone MinchinWeb/ksp-torchship-navigator
 ```
 
 ## What runs without KSP
@@ -35,7 +35,7 @@ Always use `-c Release`. Debug is about ten times slower. The planner and arriva
 To build the mod against a KSP copy somewhere else (this also copies the DLL into that copy's `GameData`):
 
 ```powershell
-dotnet build mod/BrachistochroneNavigator -c Release -p:KspDevCopy=D:\some-other-copy
+dotnet build mod/TorchshipNavigator -c Release -p:KspDevCopy=D:\some-other-copy
 ```
 
 Without KSP's DLLs the mod cannot be compiled, so avoid editing `mod/` there. The mod compiles `src/BrachistochroneSolver/*.cs` directly, as C# 7.3 for .NET Framework 4.7.2. Keep solver code to that, or the mod will break unnoticed.

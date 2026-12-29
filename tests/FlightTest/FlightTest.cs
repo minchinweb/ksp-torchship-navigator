@@ -6,12 +6,12 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
-using BrachistochroneNavigator;
+using TorchshipNavigator;
 using BrachistochroneSolver;
 using HarmonyLib;
 using UnityEngine;
 
-namespace BrachistochroneFlightTest
+namespace TorchshipFlightTest
 {
     /// <summary>
     /// Loads a save, puts a ship in low Kerbin orbit with full tanks, presses Plan, warps, and logs every frame.
@@ -22,7 +22,7 @@ namespace BrachistochroneFlightTest
     {
         private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
 
-        private static readonly string Folder = KSPUtil.ApplicationRootPath + "GameData/BrachistochroneFlightTest/PluginData/";
+        private static readonly string Folder = KSPUtil.ApplicationRootPath + "GameData/TorchshipFlightTest/PluginData/";
 
         private ConfigNode _settings;
         private StreamWriter _log;
@@ -137,8 +137,8 @@ namespace BrachistochroneFlightTest
             Note(known == null ? "KSP has no delta-v figures" : string.Format("KSP's delta-v: ready {0}, {1}", known.IsReady, string.Join("; ", known.OperatingStageInfo.Select(
                 i => string.Format("stage {0}: {1:E3} m/s, {2:F1} kN, {3:F1} t", i.stage, i.deltaVinVac, i.thrustVac, i.startMass)).ToArray())));
 
-            var addon = FindObjectOfType<BrachistochroneNavigatorAddon>();
-            _window = (PlannerWindow)typeof(BrachistochroneNavigatorAddon).GetField("_window", Hidden).GetValue(addon);
+            var addon = FindObjectOfType<TorchshipNavigatorAddon>();
+            _window = (PlannerWindow)typeof(TorchshipNavigatorAddon).GetField("_window", Hidden).GetValue(addon);
             CelestialBody target = FlightGlobals.GetBodyByName(Text("target", "Belisama"));
             Measure(ship);
             Note(string.Format("{0} t, {1:F2} G, target {2} at {3:E3} m", ship.GetTotalMass(), Rocket.FullAcceleration(ship, false) / 9.80665, target.name,
@@ -413,7 +413,7 @@ namespace BrachistochroneFlightTest
             double gone = Planetarium.GetUniversalTime() - saved;
             Note(string.Format("loaded: {0:R} m/s, {1} parts, {2:F3} t, {3:R} pellets, {4:F1} s later, speed off by {5:E3} m/s, place off by {6:E3} m", ship.obt_velocity.magnitude,
                 ship.parts.Count, ship.GetTotalMass(), Amount(ship, "FusionPellets"), gone, (ship.obt_velocity - speed).magnitude, (place() - from - gone * speed).magnitude));
-            _window = (PlannerWindow)typeof(BrachistochroneNavigatorAddon).GetField("_window", Hidden).GetValue(FindObjectOfType<BrachistochroneNavigatorAddon>());
+            _window = (PlannerWindow)typeof(TorchshipNavigatorAddon).GetField("_window", Hidden).GetValue(FindObjectOfType<TorchshipNavigatorAddon>());
             Note("mod after loading: " + Get<string>("_status"));
             Picture("loaded");
             yield return new WaitForSecondsRealtime(3f);
@@ -569,7 +569,7 @@ namespace BrachistochroneFlightTest
     /// </summary>
     public static class ClampFix
     {
-        public static void Install() => new Harmony("BrachistochroneFlightTest").Patch(
+        public static void Install() => new Harmony("TorchshipFlightTest").Patch(
             AccessTools.Method(typeof(UtilMath), nameof(UtilMath.ClampRadians)), new HarmonyMethod(typeof(ClampFix), nameof(Clamp)));
 
         public static bool Clamp(double angle, ref double __result)

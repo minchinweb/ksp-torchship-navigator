@@ -9,14 +9,14 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <KspDevCopy Condition="'$(KspDevCopy)' == ''">$(MSBuildProjectDirectory)\..\..\KSP-dev-interstellar</KspDevCopy>
     <KspManaged>$(KspDevCopy)\KSP_x64_Data\Managed</KspManaged>
-    <TestGameData>$(KspDevCopy)\GameData\BrachistochroneFlightTest</TestGameData>
+    <TestGameData>$(KspDevCopy)\GameData\TorchshipFlightTest</TestGameData>
   </PropertyGroup>
 
   <ItemGroup>
     <Reference Include="$(KspManaged)\mscorlib.dll;$(KspManaged)\System.dll;$(KspManaged)\System.Core.dll;$(KspManaged)\Assembly-CSharp.dll;$(KspManaged)\UnityEngine.dll;$(KspManaged)\UnityEngine.CoreModule.dll;$(KspManaged)\UnityEngine.PhysicsModule.dll;$(KspManaged)\UnityEngine.AnimationModule.dll;$(KspManaged)\UnityEngine.ScreenCaptureModule.dll;$(KspDevCopy)\GameData\000_Harmony\0Harmony.dll">
       <Private>false</Private>
     </Reference>
-    <ProjectReference Include="..\..\mod\BrachistochroneNavigator\BrachistochroneNavigator.csproj">
+    <ProjectReference Include="..\..\mod\TorchshipNavigator\TorchshipNavigator.csproj">
       <Private>false</Private>
       <AdditionalProperties>KspDevCopy=$(KspDevCopy)</AdditionalProperties>
     </ProjectReference>

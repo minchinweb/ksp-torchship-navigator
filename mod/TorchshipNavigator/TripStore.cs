@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using BrachistochroneSolver;
 
-namespace BrachistochroneNavigator
+namespace TorchshipNavigator
 {
     /// <summary>Writes a trip with coasts to a save file, and reads it.</summary>
     public static class TripStore

@@ -1,14 +1,16 @@
 using KSP.UI.Screens;
 using UnityEngine;
 
-namespace BrachistochroneNavigator
+[assembly: KSPAssembly("TorchshipNavigator", 1, 0, 0)]
+
+namespace TorchshipNavigator
 {
     /// <summary>
     /// Flight-scene addon. Adds a button to the stock application launcher (toolbar) that opens
     /// the planner window.
     /// </summary>
     [KSPAddon(KSPAddon.Startup.Flight, false)]
-    public class BrachistochroneNavigatorAddon : MonoBehaviour
+    public class TorchshipNavigatorAddon : MonoBehaviour
     {
         private readonly PlannerWindow _window = new PlannerWindow();
         private ApplicationLauncherButton _button;
@@ -47,7 +49,7 @@ namespace BrachistochroneNavigator
                 null,
                 null,
                 ApplicationLauncher.AppScenes.FLIGHT | ApplicationLauncher.AppScenes.MAPVIEW,
-                MakeIcon());
+                Icon);
         }
 
         private void ShowWindow()
@@ -62,7 +64,7 @@ namespace BrachistochroneNavigator
 
         private void Update()
         {
-            PlanScenario scenario = PlanScenario.Instance;
+            TorchshipScenario scenario = TorchshipScenario.Instance;
 
             // Not before the ship is unpacked: until then KSP throws when it is given a target.
             Vessel vessel = FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
@@ -94,15 +96,6 @@ namespace BrachistochroneNavigator
             _window.Draw();
         }
 
-        internal static Texture2D MakeIcon()
-        {
-            // Placeholder icon: a plain orange square until real art exists.
-            var texture = new Texture2D(38, 38, TextureFormat.ARGB32, false);
-            Color[] pixels = new Color[38 * 38];
-            for (int i = 0; i < pixels.Length; i++) pixels[i] = new Color(1.0f, 0.55f, 0.1f, 1.0f);
-            texture.SetPixels(pixels);
-            texture.Apply();
-            return texture;
-        }
+        internal static Texture Icon => GameDatabase.Instance.GetTexture("TorchshipNavigator/Icons/toolbar", false);
     }
 }

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using BrachistochroneSolver;
 
-namespace BrachistochroneNavigator
+namespace TorchshipNavigator
 {
     /// <summary>
     /// Copy of every body's orbit, taken on the main thread. The solver runs on background threads,

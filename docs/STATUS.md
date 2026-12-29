@@ -115,7 +115,7 @@ When the fuel does not cover a burn that never rests, or when the player asks, `
 
 ## Saving
 
-`PlanScenario` puts the settings, the plan and the real target in the save file. Only one plan is kept, for one ship. Plans are in KSP's fixed axes (`Planetarium.Zup`), because its working axes turn with the ground when the ship is low.
+`TorchshipScenario` puts the settings, the plan and the real target in the save file. Only one plan is kept, for one ship. Plans are in KSP's fixed axes (`Planetarium.Zup`), because its working axes turn with the ground when the ship is low.
 
 ## Known shortcuts in the shipped path
 

@@ -1,0 +1,7 @@
+{
+	"NAME": "Torchship Navigator",
+	"URL": "https://raw.githubusercontent.com/MinchinWeb/ksp-torchship-navigator/master/GameData/TorchshipNavigator/TorchshipNavigator.version",
+	"DOWNLOAD": "https://github.com/MinchinWeb/ksp-torchship-navigator/releases",
+	"VERSION": { "MAJOR": 1, "MINOR": 0, "PATCH": 0 },
+	"KSP_VERSION": { "MAJOR": 1, "MINOR": 12, "PATCH": 5 }
+}

@@ -6,7 +6,7 @@ using BrachistochroneSolver;
 using KSP.UI.Screens;
 using UnityEngine;
 
-namespace BrachistochroneNavigator
+namespace TorchshipNavigator
 {
     /// <summary>
     /// Window in the vehicle and spaceplane editors that shows the Δv a trip needs, next to what the ship being
@@ -16,7 +16,7 @@ namespace BrachistochroneNavigator
     public class EditorPlanner : MonoBehaviour
     {
         private const int WindowId = 731105;
-        private const string LockName = "BrachistochroneNavigatorEditor";
+        private const string LockName = "TorchshipNavigatorEditor";
         private const double StandardGravity = 9.80665;
 
         // Kept while KSP runs, because the editor is opened again and again.
@@ -66,7 +66,7 @@ namespace BrachistochroneNavigator
             if (_button != null || !ApplicationLauncher.Ready) return;
             _button = ApplicationLauncher.Instance.AddModApplication(
                 () => _visible = true, () => _visible = false, null, null, null, null,
-                ApplicationLauncher.AppScenes.VAB | ApplicationLauncher.AppScenes.SPH, BrachistochroneNavigatorAddon.MakeIcon());
+                ApplicationLauncher.AppScenes.VAB | ApplicationLauncher.AppScenes.SPH, TorchshipNavigatorAddon.Icon);
         }
 
         private void Update()
@@ -101,7 +101,7 @@ namespace BrachistochroneNavigator
 
             GUI.skin = HighLogic.Skin;
             if (Event.current.type == EventType.Layout) _window.height = 0f;
-            _window = GUILayout.Window(WindowId, _window, Draw, "Brachistochrone Trip Planner");
+            _window = GUILayout.Window(WindowId, _window, Draw, "Torchship Trip Planner");
             _window.x = Mathf.Clamp(_window.x, 0f, Mathf.Max(0f, Screen.width - _window.width));
             _window.y = Mathf.Clamp(_window.y, 0f, Mathf.Max(0f, Screen.height - _window.height));
 

@@ -3,7 +3,7 @@ using BrachistochroneSolver;
 using FinePrint;
 using UnityEngine;
 
-namespace BrachistochroneNavigator
+namespace TorchshipNavigator
 {
     /// <summary>A place on the ground to land at, and what the ship needs to know to get down to it.</summary>
     public sealed class LandingSite

@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using BrachistochroneSolver;
 using UnityEngine;
 
-namespace BrachistochroneNavigator
+namespace TorchshipNavigator
 {
     /// <summary>
     /// IMGUI planner window. Plans a burn from the active vessel to an orbit around the selected body, or
@@ -18,8 +18,8 @@ namespace BrachistochroneNavigator
         public const string NodeName = "PLANNER";
 
         private const int WindowId = 731104;
-        private const string LockName = "BrachistochroneNavigatorTyping";
-        private const string FieldPrefix = "BrachistochroneNavigator.";
+        private const string LockName = "TorchshipNavigatorTyping";
+        private const string FieldPrefix = "TorchshipNavigator.";
         private const double StandardGravity = 9.80665;
 
         // Game time between pressing Plan and the earliest burn start, to leave time to solve and turn (s).
@@ -212,7 +212,7 @@ namespace BrachistochroneNavigator
 
             // As tall as its contents, and on the screen.
             if (Event.current.type == EventType.Layout) _windowRect.height = 0f;
-            _windowRect = GUILayout.Window(WindowId, _windowRect, DrawContents, "Brachistochrone Planner");
+            _windowRect = GUILayout.Window(WindowId, _windowRect, DrawContents, "Torchship Navigator");
             if (Event.current.type == EventType.Repaint)
             {
                 _windowRect.x = Mathf.Clamp(_windowRect.x, 0f, Mathf.Max(0f, Screen.width - _windowRect.width));

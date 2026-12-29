@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using BrachistochroneSolver;
 
-namespace BrachistochroneNavigator
+namespace TorchshipNavigator
 {
     /// <summary>What the ship's engines, stages and fuel can do.</summary>
     public static class Rocket

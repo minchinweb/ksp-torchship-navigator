@@ -3,7 +3,7 @@ using System.Collections;
 using System.Linq;
 using System.Reflection;
 
-namespace BrachistochroneNavigator
+namespace TorchshipNavigator
 {
     /// <summary>An alarm clock that can hold one flip alarm per ship.</summary>
     public interface IFlipAlarmClock
@@ -24,7 +24,7 @@ namespace BrachistochroneNavigator
     /// <summary>Keeps a ship's flip alarm in step with its plan. Alarms are found by title and ship.</summary>
     public static class FlipAlarms
     {
-        public const string Title = "Brachistochrone flip";
+        public const string Title = "Torchship flip";
 
         // Smaller changes than this are not worth moving an alarm for (s).
         private const double Tolerance = 1.0;

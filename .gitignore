@@ -9,3 +9,6 @@ obj/
 
 # Copy of KSP with another star in it, for docs/INTERSTELLAR.md
 /KSP-dev-interstellar/
+
+# Built release zips
+/releases/

@@ -2,10 +2,12 @@
 
   <PropertyGroup>
     <!-- Targets the .NET runtime KSP 1.12 uses (Unity 2019.4, Mono). -->
+    <!-- Also in GameData/TorchshipNavigator/TorchshipNavigator.version, KSPAssembly and CHANGELOG.md. -->
+    <Version>1.0.0</Version>
     <TargetFramework>net472</TargetFramework>
     <LangVersion>7.3</LangVersion>
-    <AssemblyName>BrachistochroneNavigator</AssemblyName>
-    <RootNamespace>BrachistochroneNavigator</RootNamespace>
+    <AssemblyName>TorchshipNavigator</AssemblyName>
+    <RootNamespace>TorchshipNavigator</RootNamespace>
     <!-- KSP's own mscorlib/System come from the game install, not the SDK. -->
     <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
     <Nullable>disable</Nullable>
@@ -16,7 +18,7 @@
     <!-- Clean development copy of KSP 1.12.5 (see docs/DESIGN.md). Never the live modded install. -->
     <KspDevCopy Condition="'$(KspDevCopy)' == ''">$(MSBuildProjectDirectory)\..\..\KSP-dev-stock</KspDevCopy>
     <KspManaged>$(KspDevCopy)\KSP_x64_Data\Managed</KspManaged>
-    <ModGameData>$(KspDevCopy)\GameData\BrachistochroneNavigator</ModGameData>
+    <ModGameData>$(KspDevCopy)\GameData\TorchshipNavigator</ModGameData>
   </PropertyGroup>
 
   <ItemGroup>
@@ -67,9 +69,29 @@
     <Compile Include="..\..\src\BrachistochroneSolver\*.cs" Link="Solver\%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- What players get, beside the DLL: icon, version file, licence. -->
+  <ItemGroup>
+    <ModFile Include="$(MSBuildProjectDirectory)\..\..\GameData\**\*" />
+    <ModText Include="..\..\LICENSE;..\..\README.md;..\..\CHANGELOG.md" />
+  </ItemGroup>
+
   <Target Name="DeployToDevCopy" AfterTargets="Build">
-    <MakeDir Directories="$(ModGameData)\Plugins" />
+    <Copy SourceFiles="@(ModFile)" DestinationFolder="$(KspDevCopy)\GameData\%(RecursiveDir)" />
     <Copy SourceFiles="$(OutDir)$(AssemblyName).dll" DestinationFolder="$(ModGameData)\Plugins" />
+  </Target>
+
+  <!-- dotnet build mod/TorchshipNavigator -c Release -t:ReleaseZip makes releases/TorchshipNavigator-<version>.zip -->
+  <Target Name="ReleaseZip" DependsOnTargets="Build">
+    <PropertyGroup>
+      <Staging>$(MSBuildProjectDirectory)\obj\pack</Staging>
+      <Releases>$(MSBuildProjectDirectory)\..\..\releases</Releases>
+    </PropertyGroup>
+    <RemoveDir Directories="$(Staging)" />
+    <MakeDir Directories="$(Releases)" />
+    <Copy SourceFiles="@(ModFile)" DestinationFolder="$(Staging)\GameData\%(RecursiveDir)" />
+    <Copy SourceFiles="@(ModText)" DestinationFolder="$(Staging)\GameData\TorchshipNavigator" />
+    <Copy SourceFiles="$(OutDir)$(AssemblyName).dll" DestinationFolder="$(Staging)\GameData\TorchshipNavigator\Plugins" />
+    <ZipDirectory SourceDirectory="$(Staging)" DestinationFile="$(Releases)\TorchshipNavigator-$(Version).zip" Overwrite="true" />
   </Target>
 
 </Project>
