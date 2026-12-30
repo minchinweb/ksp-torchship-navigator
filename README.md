@@ -2,7 +2,9 @@
 
 Plan and fly brachistochrone trips in Kerbal Space Program: speed up for the first half, flip, and brake for the second. No transfer windows, just a very good engine.
 
-![Toolbar icon](GameData/TorchshipNavigator/Icons/toolbar.png)
+![A trip from Mun orbit to Kerbin orbit in 26 seconds: plan, speed up, flip, brake, arrive](docs/video/mun-to-kerbin.gif)
+
+From the Mun to Kerbin, about 20 minutes of burning in 26 seconds. [Sharper, as MP4](docs/video/mun-to-kerbin.mp4).
 
 ## What it does
 
@@ -30,7 +32,7 @@ You also need an engine that can burn for hours: a torch drive from a parts mod.
 ## Your first trip
 
 1. Get into orbit with a ship that has plenty of Δv, and SAS of level 3 (a pilot with three stars, or a probe core such as the RC-L01). Large reaction wheels help with the flip.
-2. Open the window with the toolbar button: two orbits joined by an orange line.
+2. Open the window with the toolbar button ![Toolbar icon](GameData/TorchshipNavigator/Icons/toolbar.png): two orbits joined by an orange line.
 3. Under **Or orbit**, step to the body you want and click its name. Or set a ship as KSP's target. Set the orbit altitude.
 4. Tick **Show options**, and choose when the engines may rest on the way: *Never* for a torch drive, *Always* for an ordinary rocket.
 5. Press **Plan**. Check the arrival time, and that the fuel is enough.
