@@ -34,6 +34,9 @@ namespace TorchshipNavigator
             public string Title;
             public string Detail;
 
+            /// <summary>The detail is a warning.</summary>
+            public bool Warning;
+
             /// <summary>Dots of a countdown to show instead of the bar. 0 for none.</summary>
             public int Dots;
 
@@ -75,7 +78,9 @@ namespace TorchshipNavigator
             GUI.color = Good;
             float inside = Width - 2f * Margin;
             GUI.Label(new Rect(Margin, 4f, inside, 22f), content.Title, _big);
+            GUI.color = content.Warning ? Bad : Good;
             GUI.Label(new Rect(Margin, 25f, inside, 18f), content.Detail, _small);
+            GUI.color = Good;
             if (content.Dots > 0) DrawDots(new Vector2(Margin, 49.5f), content.Dots);
             else if (!float.IsNaN(content.Share)) DrawBar(new Rect(Margin, 46f, inside, 7f), content);
             GUI.color = content.ShortOfFuel ? Bad : Good;

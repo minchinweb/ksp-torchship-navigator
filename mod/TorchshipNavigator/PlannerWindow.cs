@@ -427,6 +427,13 @@ namespace TorchshipNavigator
                 }
             }
 
+            // As with a flat battery after a long coast. The engines would not start.
+            if (!vessel.IsControllable)
+            {
+                content.Detail = "No control. Check power and signal.";
+                content.Warning = true;
+            }
+
             if (!_panel.Draw(content)) return;
             if (_warping)
             {

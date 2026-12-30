@@ -31,6 +31,7 @@ namespace TorchshipFlightTest
         private bool _logging;
         private readonly HashSet<string> _shots = new HashSet<string>();
         private float _pressAt;
+        private float _powerAt;
         private Vector3[] _shape;
         private Part[] _parts;
         private double _bent;
@@ -195,7 +196,7 @@ namespace TorchshipFlightTest
                 GameSettings.UI_SCALE = (float)Number("uiScale", 1.0);
                 GameSettings.UI_POS_NAVBALL = (float)Number("navBall", 0.0);
                 KSP.UI.UIMasterController.Instance.SetScale(GameSettings.UI_SCALE);
-                FlightUIModeController.Instance.SetNavBallHPos();
+                FlightUIModeController.Instance.SetNavBallHPos(GameSettings.UI_POS_NAVBALL);
             }
 
             // What a player does: pick, press Plan, set SAS to Target, open the throttle.
@@ -330,12 +331,19 @@ namespace TorchshipFlightTest
             BurnProgress.Step next = burn.Next(now);
             double left = burn.NextTime(now) - now;
             string shot = next + (left < 8.0 ? "-near" : left < 45.0 ? "-soon" : "-far");
-            if (next != BurnProgress.Step.Over && _shots.Add(shot + (_shots.Contains("Flip-near") ? "2" : string.Empty)))
+            if (next != BurnProgress.Step.Over && _shots.Add(shot + Math.Round(burn.Start / 1000.0)))
             {
                 yield return null;
                 Note(string.Format("panel: {0} in {1:F1} s, dots {2}, share {3:F4}, from {4:F0} to {5:F0}, flip {6:F0}, warping {7} at {8}", next, left, BurnProgress.Dots(left),
                     burn.ShareAt(now), burn.Start, burn.End, burn.Flip ?? 0.0, Get<bool>("_warping"), TimeWarp.CurrentRate));
                 Picture("panel" + _shots.Count + "-" + shot);
+            }
+
+            if (Time.realtimeSinceStartup > _powerAt)
+            {
+                _powerAt = Time.realtimeSinceStartup + 10f;
+                Vessel ship = FlightGlobals.ActiveVessel;
+                Note(string.Format("power: {0:F1} units, controllable {1}", Amount(ship, "ElectricCharge"), ship.IsControllable));
             }
 
             // As a player: some seconds after it can be pressed.
