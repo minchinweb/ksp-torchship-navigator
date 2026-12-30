@@ -354,7 +354,9 @@ namespace TorchshipNavigator
         public void HoldInWarp()
         {
             if (!ThrustsInWarp || _throttled == null || !_throttled.packed || !HasPlanFor(_throttled) || _planFromBelow) return;
-            if (TimeWarp.WarpMode != TimeWarp.Modes.HIGH || TimeWarp.CurrentRateIndex == 0) return;
+
+            // By the present rate. The rate chosen is back to 1 while time warp still slows down for some seconds.
+            if (TimeWarp.WarpMode != TimeWarp.Modes.HIGH || TimeWarp.CurrentRate <= 1f) return;
             HoldThrust(_throttled.ctrlState);
 
             Vector3d direction;
