@@ -50,6 +50,7 @@ In the VAB and SPH, the same button opens a planner that compares what a trip ne
 - **A ship is met exactly**, at no distance and no speed. Take over in time.
 - **For a moon of another planet, starting from the ground**, plan to its planet first.
 - **Landing a heavy ship** needs strong reaction wheels. A 1,500 t ship with six large ones turned too slowly, and hit the ground at 8 m/s.
+- **Start a heavy ship with weak engines from a high orbit**, such as 10,000 km. In low orbit the right heading changes faster than such a ship can turn. Seen with 1,400 t at 0.06 G.
 - **Watch the heat.** A strong engine in time warp can overheat the part next to it. Add radiators.
 - **Very far stars can freeze KSP.** A bug in KSP itself stops the game on arrival at a star about a light-year away. It happened at 1.5×10¹⁶ m and not at 2.6×10¹⁴ m or less. Details in [docs/INTERSTELLAR.md](docs/INTERSTELLAR.md).
 - **Not tested** with Principia.

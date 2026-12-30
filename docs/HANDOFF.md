@@ -127,7 +127,9 @@ The launch button in the pad dialog only took clicks near its upper left corner 
 - **KSPedia:** `KSPediaPages` adds the chapter, `packaging/kspedia/draw.ps1` draws the pages.
 
 - **The normal, modded KSP:** tested from the release zip, with 38 other entries in GameData, among them Kopernicus, Outer Planets, RemoteTech, Kerbal Engineer and Trajectories. New sandbox, crewed Kerbal X from low Kerbin orbit to the Mun, stages dropped during the burns: 100.06 x 100.51 km. The mod threw no exceptions.
-- **"Could not work out the rest of the trip" near the Mun: fixed.** For the last 50 minutes before its sphere of influence every new plan failed, because it had to be in a set place at a set second. Now the present path is followed to where it really enters (`CoastPlanner.Drift`). Test: `Continue_WorksUpToTheEdge`, with 31 to 39 failures per trip before in the cases logged, and none now. Not yet seen in KSP.
+- **"Could not work out the rest of the trip" near the Mun: fixed.** For the last 50 minutes before its sphere of influence every new plan failed, because it had to be in a set place at a set second. Now the present path is followed to where it really enters (`CoastPlanner.Drift`). Test: `Continue_WorksUpToTheEdge`, with 31 to 39 failures per trip before in the cases logged, and none now. Flown in KSP with the release zip, Kerbal X to the Mun: 99.83 x 100.07 km, and the message never showed.
+- **To another star with the release zip:** the drives project flew a 1,392 t Cauldron ship from 10,000 km above Kerbin to Gurdamma at Debdeb, 2.55e14 m in 569.5 days: 99.98 x 100.02 km. 4 of 15,668 corrections failed, all at the flip. No hang.
+- **Known, for 1.1:** from a 100 km orbit the same ship (0.06 G, slow to turn) burned 15 to 41 degrees off. Each correction moved the wanted heading on, and the window said "On course.". "Could not correct the plan" at the flip sounds worse than it is. The step is called "coast to" also when the engine burns all the way.
 
 ### Making a release
 
