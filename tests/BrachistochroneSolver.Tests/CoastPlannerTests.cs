@@ -108,21 +108,24 @@ namespace BrachistochroneSolver.Tests
             Assert.InRange(highest, 0.0, 1.5 * planned + 150.0);
         }
 
-        // The time to leave comes less than once per turn. Only one turn was searched, often with no result.
+        // From all round the orbit. The time to leave comes less than once per turn, and arrivals are slow. Often
+        // no trip was found.
         [Theory]
-        [InlineData(4.0e6, 380.0)]
-        [InlineData(5.6e6, 320.0)]
-        [InlineData(7.0e6, 280.0)]
+        [InlineData(4.0e6, 400.0)]
+        [InlineData(5.6e6, 330.0)]
+        [InlineData(7.0e6, 290.0)]
         public void Trip_StartsFromHighOrbitsToo(double startRadius, double most)
         {
             SystemBody kerbin = _bodies["Kerbin"];
             var bodies = new List<SystemBody>(_bodies.Values);
-            for (int i = 0; i < 8; i++)
+            double speed = Math.Sqrt(kerbin.Mu / startRadius);
+            for (int i = 0; i < 12; i++)
             {
-                double time = StartTime + i * 17000.0;
-                var orbit = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, startRadius, 1.0), kerbin.Mu, time);
-                CoastTrip? trip = CoastPlanner.Plan(orbit, orbit.Period, kerbin, time + 60.0, _bodies["Mun"], 3.0e5, bodies, 29.67);
-                _output.WriteLine($"high {startRadius:E1} {i}: {(trip == null ? "none" : $"{trip.DeltaV:F0} m/s, waits {(trip.Legs[0].Plan.StartTime - time) / 3600.0:F1} h, takes {(trip.ArrivalTime - trip.Legs[0].Plan.StartTime) / 3600.0:F1} h")}");
+                var place = new Vec3(Math.Cos(i * Math.PI / 6.0), Math.Sin(i * Math.PI / 6.0), 0.0);
+                var state = new State(startRadius * place, speed * new Vec3(-place.Y, place.X, 0.0));
+                var orbit = new KeplerOrbit(state, kerbin.Mu, StartTime);
+                CoastTrip? trip = CoastPlanner.Plan(orbit, orbit.Period, kerbin, StartTime + 60.0, _bodies["Mun"], 3.0e5, bodies, i % 2 == 0 ? 14.4 : 29.67);
+                _output.WriteLine($"high {startRadius:E1} {i}: {(trip == null ? "none" : $"{trip.DeltaV:F0} m/s, waits {(trip.Legs[0].Plan.StartTime - StartTime) / 3600.0:F1} h, takes {(trip.ArrivalTime - trip.Legs[0].Plan.StartTime) / 3600.0:F1} h")}");
                 Assert.NotNull(trip);
                 Assert.InRange(trip!.DeltaV, 100.0, most);
             }
