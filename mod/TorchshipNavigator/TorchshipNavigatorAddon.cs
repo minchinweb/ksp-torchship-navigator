@@ -1,7 +1,7 @@
 using KSP.UI.Screens;
 using UnityEngine;
 
-[assembly: KSPAssembly("TorchshipNavigator", 1, 0, 0)]
+[assembly: KSPAssembly("TorchshipNavigator", 1, 0, 1)]
 
 namespace TorchshipNavigator
 {
