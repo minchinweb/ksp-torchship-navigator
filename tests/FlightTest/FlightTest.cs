@@ -161,7 +161,7 @@ namespace TorchshipFlightTest
                 yield break;
             }
 
-            CelestialBody home = FlightGlobals.GetBodyByName("Kerbin");
+            CelestialBody home = FlightGlobals.GetBodyByName(Text("startBody", "Kerbin"));
             FlightGlobals.fetch.SetShipOrbit(home.flightGlobalsIndex, 0.0, home.Radius + 1000.0 * Number("startAltitude", 100.0), 0.0, 0.0, 0.0, 0.0, 0.0);
             foreach (PartResource resource in ship.parts.SelectMany(p => p.Resources)) resource.amount = Number("fuel", 1.0) * resource.maxAmount;
             bool overburn = Text("mode", "Overburn") == "Overburn";
@@ -205,12 +205,15 @@ namespace TorchshipFlightTest
 
             // What a player does: pick, press Plan, set SAS to Target, open the throttle.
             _window.Visible = true;
+            bool film = _settings.HasValue("film");
+            if (film) StartCoroutine(Film(ship, home, target));
             Set("_rest", (int)Number("rest", 1.0));
             Set("_autoThrust", true);
             Set("_turnText", Text("turnTime", "10"));
             Set("_picked", target);
             Set("_pickedSite", _settings.HasValue("latitude") ? new LandingSite(target, Number("latitude", 0.0), Number("longitude", 0.0), "test site") : null);
             FlightGlobals.fetch.SetVesselTarget(_goal as Vessel, true);
+            if (film) yield return new WaitForSecondsRealtime(3f);
             _logging = true;
             Set("_engage", true);
             Set("_newPlan", true);
@@ -232,7 +235,7 @@ namespace TorchshipFlightTest
             Note(string.Format("steps {0}, burn {1:F0} s, dv {2:E3}, rough {3}, needs {4:E3} of {5:E3}", Get<string>("_steps"), plan.Burn.TotalTime, plan.DeltaV, plan.IsRough,
                 Get<double>("_needed"), Get<double>("_available")));
             Picture("plan");
-            if (!_settings.HasValue("plan")) yield return new WaitForSecondsRealtime(2f);
+            if (!_settings.HasValue("plan")) yield return new WaitForSecondsRealtime(film ? 5f : 2f);
             ship.ActionGroups.SetGroup(KSPActionGroup.SAS, true);
             yield return null;
             if (Text("sas", "Target") == "Target") Note("SAS target: " + ship.Autopilot.SetMode(VesselAutopilot.AutopilotMode.Target));
@@ -325,12 +328,71 @@ namespace TorchshipFlightTest
         }
 
         /// <summary>
+        /// Saves about ten pictures per second in the folder "film" names, for a video, and a list of when each was taken.
+        /// The camera looks past the ship to where it came from, then to where it goes, with the map in between.
+        /// </summary>
+        private IEnumerator Film(Vessel ship, CelestialBody from, CelestialBody to)
+        {
+            string folder = Text("film", null) + "/";
+            Directory.CreateDirectory(folder);
+            KSP.UI.UIMasterController.Instance.tooltipCanvas.enabled = false; PopupDialog.ClearPopUps();
+            FlightCamera camera = FlightCamera.fetch;
+            FlightCamera.SetModeImmediate(FlightCamera.Modes.ORBITAL);
+            float toward = 0f;
+            float next = 0f;
+            int count = 0;
+            using (var list = new StreamWriter(folder + "frames.csv") { AutoFlush = true })
+            {
+                while (ship != null && ship.state != Vessel.State.DEAD)
+                {
+                    double now = Planetarium.GetUniversalTime();
+                    var burn = Get<BurnProgress>("_burn");
+                    var plan = Get<TransferPlan>("_plan");
+                    bool burning = plan != null && now >= burn.Start && burn.End > burn.Start;
+                    double share = burning ? burn.ShareAt(now) : 0.0;
+                    toward = Mathf.MoveTowards(toward, share > 0.0 ? 1f : 0f, Time.unscaledDeltaTime / 6f);
+
+                    bool map = share > 0.15 && share < 0.4;
+                    if (map && !MapView.MapIsEnabled)
+                    {
+                        MapView.EnterMapView();
+                        PlanetariumCamera.fetch.SetTarget(to);
+                    }
+                    else if (!map && MapView.MapIsEnabled) MapView.ExitMapView();
+
+                    if (MapView.MapIsEnabled)
+                    {
+                        PlanetariumCamera.fetch.SetDistance((float)Number("mapDistance", 4000.0));
+                        PlanetariumCamera.fetch.camPitch = 1f;
+                    }
+                    else
+                    {
+                        Vector3 place = ship.GetWorldPos3D();
+                        Vector3 look = Vector3.Slerp((from.position - ship.GetWorldPos3D()).normalized, (to.position - ship.GetWorldPos3D()).normalized, toward);
+                        Vector3 side = Vector3.Cross(camera.transform.up, look).normalized;
+                        float angle = Mathf.Lerp(45f, (float)Number("filmAngle", 25.0), toward) * Mathf.Deg2Rad;
+                        camera.SetCamCoordsFromPosition(place + (float)Number("filmDistance", 45.0) * (side * Mathf.Sin(angle) - look * Mathf.Cos(angle)));
+                    }
+
+                    yield return new WaitForEndOfFrame();
+                    if (Time.realtimeSinceStartup < next) continue;
+                    next = Time.realtimeSinceStartup + 0.095f;
+                    Texture2D picture = ScreenCapture.CaptureScreenshotAsTexture();
+                    File.WriteAllBytes(string.Format("{0}{1:D5}.jpg", folder, count), picture.EncodeToJPG(93));
+                    Destroy(picture);
+                    list.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0},{1:F2},{2:F1},{3:F4},{4},{5:F1},{6}", count++, Time.realtimeSinceStartup - _began, now, share,
+                        burning ? burn.Next(now).ToString() : plan != null ? "Planned" : "None", TimeWarp.CurrentRate, map ? "map" : "flight"));
+                }
+            }
+        }
+
+        /// <summary>
         /// Warps by the button of the panel beside the navball, with the planner's window closed, and takes a picture
         /// some seconds before and after each of its steps.
         /// </summary>
         private IEnumerator WatchPanel(double now)
         {
-            _window.Visible = false;
+            _window.Visible = _settings.HasValue("film");
             var burn = Get<BurnProgress>("_burn");
             BurnProgress.Step next = burn.Next(now);
             double left = burn.NextTime(now) - now;
