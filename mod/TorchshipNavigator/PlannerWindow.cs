@@ -43,6 +43,14 @@ namespace TorchshipNavigator
         private const double LeastWarp = 15.0;
         private const double AlignedWithin = 3.0;
 
+        // Furthest off that a burn still counts as on course (degrees), and how many corrections in a row may fail
+        // before the window says so. Near the flip more are normal, and the last plan stays good.
+        private const double MostOffCourse = 5.0;
+        private const int MostMissed = 5;
+
+        private const string OnCourse = "On course.";
+        private const string KeptPlan = "On course by the last plan. Correcting it again soon.";
+
         // The panel counts down to the flip and the end of a burn for the last part of the way (s).
         private const double CountdownTime = 60.0;
 
@@ -170,6 +178,7 @@ namespace TorchshipNavigator
         // The player opened the throttle on this trip. KSP closes it for time warp, so it is opened again for each
         // burn. Cutting the throttle by key ends that.
         private bool _armed;
+        private int _missed;
 
         // Whether engines may rest: never, when the fuel is short, or always.
         private int _rest = RestIfShort;
@@ -933,11 +942,41 @@ namespace TorchshipNavigator
                 }
             }
 
-            GUILayout.Label(_status, GUI.skin.box);
+            GUILayout.Label(ShownStatus(), GUI.skin.box);
 
             GUILayout.EndVertical();
             if (Event.current.type == EventType.Repaint) _typing = GUI.GetNameOfFocusedControl().StartsWith(FieldPrefix);
             GUI.DragWindow();
+        }
+
+        /// <summary>Within a tenth of the time left.</summary>
+        private bool IsNearFlip()
+        {
+            double now = Planetarium.GetUniversalTime();
+            return _plan.FlipTime.HasValue && Math.Abs(now - _plan.FlipTime.Value) < 0.1 * (_plan.ArrivalTime - now);
+        }
+
+        /// <summary>
+        /// The status, but not "On course" while the ship burns in another direction. The plan is right then, as each
+        /// correction starts from where the ship is, but the ship does not follow it.
+        /// </summary>
+        private string ShownStatus()
+        {
+            if (_status != OnCourse && _status != KeptPlan) return _status;
+            Vessel vessel = FlightGlobals.ActiveVessel;
+            double now = Planetarium.GetUniversalTime();
+            Vector3d direction;
+            if (!HasPlanFor(vessel) || _planFromBelow || now < _plan.StartTime || now >= _plan.ArrivalTime || !IsBurning(vessel) || !TryGetDirection(out direction)) return _status;
+
+            double off = Vector3d.Angle(direction, vessel.ReferenceTransform.up);
+            if (off <= MostOffCourse) return _status;
+            if (!vessel.ActionGroups[KSPActionGroup.SAS] || vessel.Autopilot.Mode != VesselAutopilot.AutopilotMode.Target)
+            {
+                return string.Format("Burning {0:F0}° off course. Set SAS to Target.", off);
+            }
+
+            bool flipping = _plan.FlipTime.HasValue && Math.Abs(now - _plan.FlipTime.Value) < 0.5 * TurnTime() + FlipLead;
+            return flipping ? "Flipping." : string.Format("Burning {0:F0}° off course. The ship turns too slowly. Start from a higher orbit, or add reaction wheels.", off);
         }
 
         private void DrawOptions()
@@ -1475,7 +1514,7 @@ namespace TorchshipNavigator
                 {
                     found.Site = site;
                     found.Joined = mode == Mode.Step;
-                    found.Steps = site != null ? "land" : "coast to " + NameOf(target);
+                    found.Steps = site != null ? "land" : (found.Trip != null ? "coast to " : "burn to ") + NameOf(target);
                 }
 
                 if (step != null && rest == RestIfShort && (found == null || found.Needed > budget + landing)) joined = step();
@@ -1657,7 +1696,8 @@ namespace TorchshipNavigator
             else if (task.Result == null)
             {
                 // Keep the last plan: during a burn it is still the best guide there is.
-                _status = _correcting ? "Could not correct the plan. Holding the last one."
+                if (_correcting) _missed++;
+                _status = _correcting ? _missed <= MostMissed || IsNearFlip() ? KeptPlan : string.Format("Could not correct the plan {0} times in a row. Holding the last one.", _missed)
                     : _taskMode == Mode.Step ? "Could not plan the next step. Trying again soon."
                     : "Every path found hits a body. Try another orbit or more thrust.";
             }
@@ -1665,6 +1705,7 @@ namespace TorchshipNavigator
             {
                 Result result = task.Result;
                 _plan = result.Plan;
+                _missed = 0;
                 _planFromBelow = _taskFromBelow;
                 if (!_correcting)
                 {
@@ -1699,7 +1740,7 @@ namespace TorchshipNavigator
                     _available = result.Available;
                 }
 
-                _status = _correcting ? "On course."
+                _status = _correcting ? OnCourse
                     : _needed > _available ? string.Format("Not enough fuel: needs {0:N0} m/s and has {1:N0}.", _needed, _available)
                     : result.Failed ? "Could not work out the rest of the trip from here. Trying again soon. Do not warp far."
                     : _trip != null && _tripStarted ? "Coasting to the next burn."

@@ -9,6 +9,7 @@ Plan and fly brachistochrone trips in Kerbal Space Program: speed up for the fir
 - **Plans a trip while you wait.** Pick a planet, a moon or a ship in orbit, and press **Plan**. Most plans take a few seconds, for weak engines up to half a minute.
 - **Corrects it on the way.** It plans again all the time during the burn, each time in some milliseconds, so the ship ends up where the target will be.
 - **Aims and throttles.** SAS in Target mode follows the burn, through the flip too, and the mod sets the thrust.
+- **Shows the burn beside the navball**, as KSP does for a maneuver node: a countdown to the burn, the flip and the end, the Δv left, how far off the nose is, and a button that warps to the next of these.
 - **Lands.** Activate navigation to a waypoint, and it plans down to that place.
 - **Also flies ordinary rockets.** Let the engines rest on the way, and it plans burn, coast, burn, from the launch pad on if you like.
 - **Checks your fuel**, in flight and in the VAB, before you go.
@@ -35,7 +36,7 @@ You also need an engine that can burn for hours: a torch drive from a parts mod.
 5. Press **Plan**. Check the arrival time, and that the fuel is enough.
 6. Turn SAS on and set it to **Target**. The target marker now shows where to point.
 7. When the nose is on the marker and it is time to start, open the throttle fully. The mod turns it down to what the plan needs.
-8. Use time warp. The mod cuts the engines on arrival.
+8. Use time warp, or press the warp button beside the navball. The mod cuts the engines on arrival.
 
 These steps are in the game too: open KSPedia, and find **Torchship Navigator** in its contents.
 
@@ -51,6 +52,8 @@ In the VAB and SPH, the same button opens a planner that compares what a trip ne
 - **For a moon of another planet, starting from the ground**, plan to its planet first.
 - **Landing a heavy ship** needs strong reaction wheels. A 1,500 t ship with six large ones turned too slowly, and hit the ground at 8 m/s.
 - **Start a heavy ship with weak engines from a high orbit**, such as 10,000 km. In low orbit the right heading changes faster than such a ship can turn. Seen with 1,400 t at 0.06 G.
+- **Keep the power on during long coasts.** A probe with a flat battery cannot start its engines, and flies past. The panel beside the navball then says "No control".
+- **The panel beside the navball** hides while you have a maneuver node, and moves up for the texts of BetterBurnTime. Switch it off under **Show options**.
 - **Watch the heat.** A strong engine in time warp can overheat the part next to it. Add radiators.
 - **Very far stars can freeze KSP.** A bug in KSP itself stops the game on arrival at a star about a light-year away. It happened at 1.5×10¹⁶ m and not at 2.6×10¹⁴ m or less. Details in [docs/INTERSTELLAR.md](docs/INTERSTELLAR.md).
 - **Not tested** with Principia.

@@ -3,7 +3,7 @@
   <PropertyGroup>
     <!-- Targets the .NET runtime KSP 1.12 uses (Unity 2019.4, Mono). -->
     <!-- Also in GameData/TorchshipNavigator/TorchshipNavigator.version, KSPAssembly and CHANGELOG.md. -->
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <TargetFramework>net472</TargetFramework>
     <LangVersion>7.3</LangVersion>
     <AssemblyName>TorchshipNavigator</AssemblyName>

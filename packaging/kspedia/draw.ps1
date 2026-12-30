@@ -66,10 +66,15 @@ Step 3 296 'Let the engines rest?' 'Under Show options. With a torch drive, choo
 Step 4 388 'Press Plan' 'Check the arrival time, and that there is fuel for it.'
 Step 5 456 'Turn SAS on, and set it to Target' 'KSP''s target is now the direction of the burn. The ship turns to it, and later flips by itself.'
 Step 6 548 'Open the throttle fully' 'From here the mod sets the thrust, and cuts the engines on arrival.'
-Step 7 640 'Use time warp' 'It stops before the start, the flip and the arrival. To burn in high warp you need the Background Thrust mod.'
+Step 7 640 'Use time warp' 'Or press the button beside the navball. It stops before the start, the flip and the arrival. To burn in high warp you need the Background Thrust mod.'
 $shot = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot 'window.png'))
-$g.DrawRectangle((Stroke $dim 2), 648, 118, 342, ([int](342 * $shot.Height / $shot.Width))); $g.DrawImage($shot, 649, 119, 340, ([int](340 * $shot.Height / $shot.Width))); $shot.Dispose()
-Say 'The planner in flight' 648 632 342 17 $grey -Middle
+$h = [int](268 * $shot.Height / $shot.Width)
+$g.DrawRectangle((Stroke $dim 2), 685, 112, 270, ($h + 2)); $g.DrawImage($shot, 686, 113, 268, $h); $shot.Dispose()
+Say 'The planner in flight' 648 ($h + 118) 342 17 $grey -Middle
+$shot = [Drawing.Image]::FromFile((Join-Path $PSScriptRoot 'panel.png'))
+$h = [int](340 * $shot.Height / $shot.Width)
+$g.DrawRectangle((Stroke $dim 2), 648, 550, 342, ($h + 2)); $g.DrawImage($shot, 649, 551, 340, $h); $shot.Dispose()
+Say 'Beside the navball' 648 ($h + 556) 342 17 $grey -Middle
 Save-Page 'FirstTrip'
 
 # 3: landing and meeting
@@ -100,7 +105,8 @@ $tips = @(
     @('Watch the heat', 'A strong engine in time warp can overheat the part next to it. Add radiators.'),
     @('Moons of other planets', 'From the ground, plan to their planet first. Plan to the moon from there.'),
     @('Orbits', 'You arrive in a circular orbit, in the plane in which your target itself goes around.'),
+    @('Power', 'A probe with a flat battery cannot start its engines. Bring solar panels for a long coast.'),
     @('Weak engines', 'They spiral out of a low orbit and into the next one. Such a plan takes up to half a minute.'),
     @('Other stars', 'With a planet pack that has them. A bug in KSP can freeze the game on arrival at a star about a light-year away.'))
-$y = 112; foreach ($t in $tips) { $g.FillRectangle((Fill $(if (($y / 88) % 2 -lt 1) { $orange } else { $blue })), 40, $y, 5, 62); Say $t[0] 62 ($y - 2) 920 22 $white -Bold; Say $t[1] 62 ($y + 29) 920 19 $grey; $y += 88 }
+$y = 112; foreach ($t in $tips) { $g.FillRectangle((Fill $(if (($y / 78) % 2 -lt 1) { $orange } else { $blue })), 40, $y, 5, 62); Say $t[0] 62 ($y - 2) 920 22 $white -Bold; Say $t[1] 62 ($y + 29) 920 19 $grey; $y += 78 }
 Save-Page 'Tips'

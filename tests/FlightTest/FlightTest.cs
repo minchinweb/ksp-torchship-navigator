@@ -34,6 +34,8 @@ namespace TorchshipFlightTest
         private float _powerAt;
         private float _overlapAt;
         private int _overlaps;
+        private int _shownCount;
+        private string _lastShown;
         private Vector3[] _shape;
         private Part[] _parts;
         private double _bent;
@@ -233,7 +235,7 @@ namespace TorchshipFlightTest
             if (!_settings.HasValue("plan")) yield return new WaitForSecondsRealtime(2f);
             ship.ActionGroups.SetGroup(KSPActionGroup.SAS, true);
             yield return null;
-            Note("SAS target: " + ship.Autopilot.SetMode(VesselAutopilot.AutopilotMode.Target));
+            if (Text("sas", "Target") == "Target") Note("SAS target: " + ship.Autopilot.SetMode(VesselAutopilot.AutopilotMode.Target));
             FlightInputHandler.state.mainThrottle = 1f;
 
             // Physics at these shares of the trip, without warp, to see whether the ship holds together at speed.
@@ -638,6 +640,14 @@ namespace TorchshipFlightTest
                 _planBegan = Time.realtimeSinceStartup;
                 _wasCorrecting = Get<bool>("_correcting");
                 if (_wasCorrecting) Record(ship);
+            }
+
+            // What the window says while burning, without its numbers.
+            string shown = new string(((string)Call("ShownStatus")).Where(c => !char.IsDigit(c)).ToArray());
+            if (shown != _lastShown)
+            {
+                _lastShown = shown;
+                if (++_shownCount <= 60) Note("window: " + Call("ShownStatus"));
             }
 
             string status = Get<string>("_status");
