@@ -257,6 +257,7 @@ namespace TorchshipFlightTest
                     Note(string.Format("orbit {0}: {1:F2} x {2:F2} km, {3}", ship.mainBody.name, ship.orbit.PeA / 1000.0, ship.orbit.ApA / 1000.0, ship.situation));
                     Picture("end");
                     yield return new WaitForSecondsRealtime(3f);
+                    if (Text("saveAtEnd", "False") == "True") GamePersistence.SaveGame("persistent", HighLogic.SaveFolder, SaveMode.OVERWRITE);
                     Finish("trip over");
                     yield break;
                 }

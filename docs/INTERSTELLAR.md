@@ -94,4 +94,5 @@ limit = 1700
 - **`physicsAt`** lists the points of the trip (0 to 1) to leave warp at, and `warps` the highest warp to use after each. `reloadAt = 2` coasts in warp at the second one, saves, loads, compares, and ends there.
 - **`bothModes = True`** burns 10 s in each engine mode first, for thrust and fuel use. `ignoreHeat = True` switches off damage from overheating.
 - **`heat = True`** notes the temperature of each part every 1,000 s. `endAt = 2` ends at the second point of `physicsAt`, and `infinitePower = True` keeps radiators running. Radiators open by themselves.
+- **Other tests:** `targetShipAt = Kerbin` meets a ship in orbit there. `thrust = 2` limits the engines (%). `editor = A.craft; B.craft` opens craft in the VAB and makes an estimate. `kspedia = True` turns the KSPedia pages. `newSandbox = True` with a new name for `save` starts a new game, `crew = True` puts a crew aboard, `stage = True` drops empty stages, and `saveAtEnd = True` saves.
 - **`fixAngles = False`** leaves KSP's hang in. When KSP hangs, the plugin breaks into it, so the player log (`Player.log`) shows where it was.

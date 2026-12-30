@@ -1,6 +1,6 @@
 # Handoff
 
-Written 2026-12-27, updated 2026-12-28 after the first flights in KSP. Read this first, then [STATUS.md](STATUS.md) for detail. [DESIGN.md](DESIGN.md) is the original plan and is out of date in places.
+Written 2026-12-27, updated 2026-12-29 for the first release. Read this first, then [STATUS.md](STATUS.md) for detail. [DESIGN.md](DESIGN.md) is the original plan and is out of date in places.
 
 ## Where things stand
 
@@ -70,7 +70,7 @@ Without KSP's DLLs the mod cannot be compiled, so avoid editing `mod/` there. Th
 In this order. Each ends in a test.
 
 1. Done: launch, coast and landing are now one plan, flown in KSP. Trips to moons of other planets still take two plans.
-2. **A curved entry** (a "reverse J-turn") for landings with air, once arriving while falling has been flown. The planner would need air.
+2. **A curved entry** (a "reverse J-turn") for landings with air, now that arriving while falling has been flown. The planner would need air.
 3. **Stand-off distance** for vessel targets, which plans now meet exactly. *Check:* never closer than the chosen distance.
 4. **Spirals to a vessel**, for weak engines. The spiral must end where the vessel is at that time. *Check:* a 0.1 G rendezvous in low Kerbin orbit from the Mun.
 
@@ -100,21 +100,42 @@ Later, or with KSP: autopilot, planned path on the map, search for the best depa
 | Low Kerbin orbit to the Mun, 1 G, 35 min, burning in 10x to 50x time warp | 100 km | 100.00 x 100.45 km |
 | Low Kerbin orbit to Duna, one burn of 28.7 h at 0.67 G, up to 332 km/s, no fuel cheat, up to 1,000x | 100 km | 100.00 x 100.14 km |
 | From there to Ike, 6 G, 7.5 min, in 10x | 100 km | 99.71 x 100.92 km |
+| Kettle Test, 5,000 km up, to a ship in low Kerbin orbit, 1.5 G, 22 min | meet it | 5 m away at 0.7 m/s |
+| Kettle Test, low Kerbin orbit to the Mun at 0.03 G | 100 km | 100.00 x 100.01 km |
+| Kettle Test, 300 km up, to the ground at KSC, falling at 700 m/s on arrival above it | waypoint | 1 m away, at 1.5 m/s |
 
 - Works: planning (under 5 s), SAS following the burn and the flip, throttling down in the flip, holding thrust, corrections, cutting the engine, map markers, both alarm clocks, a plan surviving a restart of KSP, the "Or orbit" buttons, corrections with the target marker unticked, picking a landing site in Waypoint Manager 2.8.1, climbing and landing.
 - The trips to and from the ground had the heat cheat on, because the engine overheats when it burns for 15 minutes. The climb alone was also flown without it, on a flat path, and nothing was lost. Landing on Kerbin was not.
 - The final orbit is less exact with strong engines at 4x warp, where one physics step is 7 m/s at 9 G. Without warp it was fine. Drop to 1x before arriving.
 - The "Or orbit" button did nothing while a landing on the same body was planned. Fixed, but the fix has not been tried in KSP.
-- Not tested: step 7 and the rest of step 10 below, waiting on the pad for 10 minutes, deleting an alarm by hand, vessel targets, weak engines, ships without strong reaction wheels, sloping ground.
+- Not tested: step 7 and the rest of step 10 below, waiting on the pad for 10 minutes, deleting an alarm by hand, sloping ground.
 - **Trips to another star: flown in KSP**, up to one light-year and 1.8 times the speed of light, landing on a moon there. See [INTERSTELLAR.md](INTERSTELLAR.md), also for a bug that hangs KSP on such trips, and for a plugin that flies a test trip by itself.
 - The Kerbal X launch dropped three pairs of boosters. The planner read the engines again each time and stayed on target. It needed 3.5 km/s in all.
-- Not flown since they were built: arriving at a landing site already falling, the thrust limited by fuel on a real trip (only the plan and its warning were seen), staging during a main burn, and launches to the Mun planned from a simulated climb.
+- Not flown since they were built: launches to the Mun planned from a simulated climb.
 - KSP refuses to save while the ship accelerates, so only saving before the burn can be tested.
 - KSP drops a target that the ship orbits, directly or through moons and planets (`FlightGlobals`, decompiled). So "Target" says none after arrival, and Kerbin cannot be KSP's target from Mun orbit. The planner remembers its own destination, and has "Or orbit" buttons for those bodies.
 
 The launch button in the pad dialog only took clicks near its upper left corner (1020, 188 in a 1456-wide screenshot). Driving KSP by mouse: the first click after switching to its window is lost, and toolbar buttons need the button held about 0.4 s, as does everything on the launch pad, where frames are slow. Closing Waypoint Manager with its X leaves its toolbar button pressed, so opening it again takes two presses. The fuel cheat is off again after each restart.
 
-## Newest work (2026-12-28)
+## Release work (2026-12-29)
+
+- The mod is now **Torchship Navigator**. Its folder, assembly and save data changed name. The solver is still `BrachistochroneSolver`.
+- **Air weakens engines.** A landing used to be accepted by the thrust in vacuum. The Kettle keeps 1% of its thrust at Kerbin's sea level, was accepted, and could not have stopped. Now the last stage's thrust in the air at the site counts (`Rocket.LastStageShareAt`), also while descending (`Rocket.DescentAcceleration`). For the Kerbin landing in the table, the engine was patched to keep 90%.
+- **A heavy ship with weak reaction wheels lands badly.** The 1,500 t ark with six large wheels hung 20° off the wanted heading, where the engine stays off (`Descent.MostError`), and hit the ground at 8 m/s, 66 m off. Without the engine it has no gimbal to turn with. Not fixed.
+- **Weak engines:** 66 of 873 corrections failed around the flip on the 0.03 G trip. The old plan held, and the arrival was exact. Not looked into.
+- **VAB planner:** works out the fuel of very efficient engines, for which KSP gives 0. For the ark 17,523 km/s, as the rocket equation gives.
+- **KSPedia:** `KSPediaPages` adds the chapter, `packaging/kspedia/draw.ps1` draws the pages.
+
+- **The normal, modded KSP:** tested from the release zip, with 38 other entries in GameData, among them Kopernicus, Outer Planets, RemoteTech, Kerbal Engineer and Trajectories. New sandbox, crewed Kerbal X from low Kerbin orbit to the Mun, stages dropped during the burns: 100.06 x 100.51 km. The mod threw no exceptions.
+- **A false alarm on every coast to the Mun:** for the last 50 minutes before its sphere of influence, no new plan is found, and the window says so again and again. Inside, one is found at once. The same was seen on the way to Duna. Worth fixing next.
+
+### Making a release
+
+1. Set the version in `TorchshipNavigator.csproj`, `TorchshipNavigator.version`, the `KSPAssembly` line in `TorchshipNavigatorAddon.cs` and `CHANGELOG.md`.
+2. `dotnet build mod/TorchshipNavigator -c Release -t:ReleaseZip`
+3. Make a GitHub release tagged `v1.0.0` with the zip. CKAN finds later releases by itself. `packaging/TorchshipNavigator.netkan` is the draft for the first submission.
+
+## Earlier work (2026-12-28)
 
 Burn, coast, burn (`CoastPlanner`, `Conic`) and the trip planner in the VAB (`EditorPlanner`, `TripEstimate`) are built, tested (205 tests pass) and committed.
 
@@ -128,7 +149,6 @@ Burn, coast, burn (`CoastPlanner`, `Conic`) and the trip planner in the VAB (`Ed
 - **Burning in time warp: flown in KSP** with [Background Thrust](https://github.com/Phantomical/BackgroundThrust) 0.6.12 (needs Module Manager and HarmonyKSP, all now in the test copy). Kerbal 2 with infinite fuel, low Kerbin orbit to the Mun at 1 G: 100.00 x 100.45 km for 100 asked, burning at 10x to 50x. The mod points the ship at KSP's target when SAS is on Target, which is our stand-in. It reads the throttle straight from the ship, because KSP does not call `OnFlyByWire` in time warp, so `HoldInWarp` sets it. Time warp stops before the start, the flip and the arrival. It must be off for the flip: if the target swings more than 90° in one step, Background Thrust locks the heading. Background Thrust also stores the heading of the moment when the game is saved outside of time warp, and uses it in the next warp even if SAS has been changed. The ship then burned 42° off. `ReadSasAgain` asks for a fresh one, and the same save then flew right. Persistent Thrust is recognised by name but was not tried: its latest version is for KSP 1.11.
 - **A whole brachistochrone to another planet: flown in KSP** with the "Kettle" fusion torch from the drives project (`C:\Code\ksp-brachistochrone-drive`), two water tanks and six large reaction wheels, put in orbit by cheat. Planned 678 km/s, used 678. Craft: `Kettle Test` in the test save. Engines with two modes are read by the mode selected. Overburn also worked in warp, but that flight had the wrong heading for a while and ended at 45 x 147 km around Ike, so it is not yet shown to arrive well.
 - A probe needs a core with SAS level 3 to hold Target, such as the RC-L01. After typing in KSP's debug window, click outside it, or it keeps the keyboard.
-- **Still to fly:** landing while already falling on Kerbin.
 - Small things seen: a burn that never rests starts as soon as the throttle opens, up to 30 s early, and time warp is only slowed before burns of trips with coasts.
 - Test save: `navtest`. Its quicksave is the Kettle ship around Ike with 32 km/s. Copy `quicksave.sfs` over `persistent.sfs` to start there.
 - Driving KSP: mod toolbar buttons sometimes need a double-click, and buttons in the VAB a press of over a second.
