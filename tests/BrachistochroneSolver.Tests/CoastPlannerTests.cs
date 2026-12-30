@@ -108,6 +108,26 @@ namespace BrachistochroneSolver.Tests
             Assert.InRange(highest, 0.0, 1.5 * planned + 150.0);
         }
 
+        // The time to leave comes less than once per turn. Only one turn was searched, often with no result.
+        [Theory]
+        [InlineData(4.0e6, 380.0)]
+        [InlineData(5.6e6, 320.0)]
+        [InlineData(7.0e6, 280.0)]
+        public void Trip_StartsFromHighOrbitsToo(double startRadius, double most)
+        {
+            SystemBody kerbin = _bodies["Kerbin"];
+            var bodies = new List<SystemBody>(_bodies.Values);
+            for (int i = 0; i < 8; i++)
+            {
+                double time = StartTime + i * 17000.0;
+                var orbit = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, startRadius, 1.0), kerbin.Mu, time);
+                CoastTrip? trip = CoastPlanner.Plan(orbit, orbit.Period, kerbin, time + 60.0, _bodies["Mun"], 3.0e5, bodies, 29.67);
+                _output.WriteLine($"high {startRadius:E1} {i}: {(trip == null ? "none" : $"{trip.DeltaV:F0} m/s, waits {(trip.Legs[0].Plan.StartTime - time) / 3600.0:F1} h, takes {(trip.ArrivalTime - trip.Legs[0].Plan.StartTime) / 3600.0:F1} h")}");
+                Assert.NotNull(trip);
+                Assert.InRange(trip!.DeltaV, 100.0, most);
+            }
+        }
+
         // The engines stop for a few seconds in the first burn, and come back much weaker.
         [Fact]
         public void Burn_SurvivesStaging()

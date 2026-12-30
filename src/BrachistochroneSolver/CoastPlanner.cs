@@ -108,6 +108,9 @@ namespace BrachistochroneSolver
         // A trip may cost this share more to leave one round of departure windows sooner.
         private const double WaitWorth = 0.05;
 
+        // Longest search from an orbit nearly as high as a moon's, in turns of the ship.
+        private const double MostTurns = 8.0;
+
         /// <summary>Cheapest trip, or null when none is found.</summary>
         /// <param name="ship">Ship's orbit relative to <paramref name="from"/>.</param>
         /// <param name="period">Time for one revolution of that orbit (s).</param>
@@ -328,8 +331,10 @@ namespace BrachistochroneSolver
 
             // Aim beside the body, where its pull then leads to the right closest approach.
             Vec3 excess = Vec3.Zero;
+            Vec3 change = Vec3.Zero;
+            double share = 0.6;
             bool known = false;
-            for (int i = 0; i < 20; i++)
+            for (int i = 0; i < 40; i++)
             {
                 double entry = goal.Time;
                 Vec3 aim = to.Orbit.PositionAt(goal.Time);
@@ -347,8 +352,11 @@ namespace BrachistochroneSolver
                 if (!TryHit(there.Position, time, body, centre, aim, entry, ref velocity, out end)) return false;
                 Vec3 found = end.Velocity - to.Orbit.VelocityAt(entry);
 
-                // A full step overshoots, because aiming elsewhere changes the speed of arrival too.
-                excess = known ? excess + 0.6 * (found - excess) : found;
+                // A full step overshoots, because aiming elsewhere changes the speed of arrival too. For a slow
+                // arrival so does a smaller one, and then it swings back and forth.
+                if (Vec3.Dot(found - excess, change) < 0.0) share *= 0.5;
+                change = known ? found - excess : Vec3.Zero;
+                excess = known ? excess + share * change : found;
                 if (!known)
                 {
                     // At the centre of the body there is no pull yet: this is the speed far from it.
@@ -540,8 +548,8 @@ namespace BrachistochroneSolver
             public IEnumerable<Candidate> Best(int count)
             {
                 bool ends = _to == _centre;
-                double wait = _from == _centre ? _period : ends ? 0.0 : Synodic();
-                int leaves = _from == _centre ? 72 : ends ? 1 : 144;
+                double wait = _from != _centre ? (ends ? 0.0 : Synodic(Turn(_from))) : ends ? _period : Math.Min(MostTurns * _period, Synodic(_period));
+                int leaves = _from == _centre ? (int)Math.Ceiling(72.0 * Math.Max(1.0, wait / _period)) : ends ? 1 : 144;
                 int aheads = ends ? 17 : 1;
                 var all = new List<Candidate>();
                 for (int i = 0; i < leaves; i++)
@@ -571,9 +579,9 @@ namespace BrachistochroneSolver
                 return best.OrderBy(c => c.Cost * (1.0 + worth * (c.Leave - _earliest)));
             }
 
-            private double Synodic()
+            /// <summary>Time until something with this period and the destination stand the same way again (s).</summary>
+            private double Synodic(double a)
             {
-                double a = Turn(_from);
                 double b = Turn(_to);
                 return a == b ? a : 1.0 / Math.Abs(1.0 / a - 1.0 / b);
             }
