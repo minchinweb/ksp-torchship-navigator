@@ -29,6 +29,8 @@ namespace TorchshipFlightTest
         private PlannerWindow _window;
         private float _began;
         private bool _logging;
+        private readonly HashSet<string> _shots = new HashSet<string>();
+        private float _pressAt;
         private Vector3[] _shape;
         private Part[] _parts;
         private double _bent;
@@ -188,6 +190,14 @@ namespace TorchshipFlightTest
             Note(string.Format("{0} t, {1:F4} G, target {2} at {3:E3} m", ship.GetTotalMass(), Rocket.FullAcceleration(ship, false) / 9.80665, _goal.GetName(),
                 (Place(_goal) - ship.GetWorldPos3D()).magnitude));
 
+            if (_settings.HasValue("uiScale"))
+            {
+                GameSettings.UI_SCALE = (float)Number("uiScale", 1.0);
+                GameSettings.UI_POS_NAVBALL = (float)Number("navBall", 0.0);
+                KSP.UI.UIMasterController.Instance.SetScale(GameSettings.UI_SCALE);
+                FlightUIModeController.Instance.SetNavBallHPos();
+            }
+
             // What a player does: pick, press Plan, set SAS to Target, open the throttle.
             _window.Visible = true;
             Set("_rest", (int)Number("rest", 1.0));
@@ -302,10 +312,38 @@ namespace TorchshipFlightTest
                     Measure(ship);
                 }
 
-                Warp(ship, plan, now);
+                if (Text("panel", "False") == "True") yield return WatchPanel(now);
+                else Warp(ship, plan, now);
             }
 
             Finish("out of time");
+        }
+
+        /// <summary>
+        /// Warps by the button of the panel beside the navball, with the planner's window closed, and takes a picture
+        /// some seconds before and after each of its steps.
+        /// </summary>
+        private IEnumerator WatchPanel(double now)
+        {
+            _window.Visible = false;
+            var burn = Get<BurnProgress>("_burn");
+            BurnProgress.Step next = burn.Next(now);
+            double left = burn.NextTime(now) - now;
+            string shot = next + (left < 8.0 ? "-near" : left < 45.0 ? "-soon" : "-far");
+            if (next != BurnProgress.Step.Over && _shots.Add(shot + (_shots.Contains("Flip-near") ? "2" : string.Empty)))
+            {
+                yield return null;
+                Note(string.Format("panel: {0} in {1:F1} s, dots {2}, share {3:F4}, from {4:F0} to {5:F0}, flip {6:F0}, warping {7} at {8}", next, left, BurnProgress.Dots(left),
+                    burn.ShareAt(now), burn.Start, burn.End, burn.Flip ?? 0.0, Get<bool>("_warping"), TimeWarp.CurrentRate));
+                Picture("panel" + _shots.Count + "-" + shot);
+            }
+
+            // As a player: some seconds after it can be pressed.
+            if (Get<bool>("_warping") || Get<object>("_task") != null || TimeWarp.CurrentRateIndex > 0) _pressAt = Time.realtimeSinceStartup + 4f;
+            if (Time.realtimeSinceStartup < _pressAt) yield break;
+            _pressAt = Time.realtimeSinceStartup + 4f;
+            Call("WarpOn");
+            if (Get<bool>("_warping")) Note(string.Format("pressed the warp button, {0:F0} s before: {1}", left, next));
         }
 
         /// <summary>Goes on from "state" with "plan", both from a corrections file, as if the game had been saved there.</summary>
