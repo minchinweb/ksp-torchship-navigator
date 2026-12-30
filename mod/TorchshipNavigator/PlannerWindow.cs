@@ -412,7 +412,7 @@ namespace TorchshipNavigator
                 content.Share = (float)_burn.ShareAt(now);
                 if (_burn.Flip.HasValue) content.Flip = (float)_burn.ShareAt(_burn.Flip.Value);
                 double until = _burn.NextTime(now) - now;
-                if (next == BurnProgress.Step.Start) content.Detail += ", burn " + ShortTime(_burn.End - _burn.Start);
+                if (next == BurnProgress.Step.Start) content.Detail = "For " + ShortTime(_burn.End - _burn.Start) + ". " + content.Detail;
                 if (next == BurnProgress.Step.Start || until <= CountdownTime) content.Dots = BurnProgress.Dots(until);
                 content.ShortOfFuel = _needed > _available;
                 content.DeltaV = string.Format(content.ShortOfFuel ? "{0:N0} m/s, short of fuel" : "{0:N0} m/s left", BurnProgress.DeltaVLeft(_plan, now));

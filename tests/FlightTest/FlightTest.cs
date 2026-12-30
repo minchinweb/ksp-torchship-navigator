@@ -32,6 +32,8 @@ namespace TorchshipFlightTest
         private readonly HashSet<string> _shots = new HashSet<string>();
         private float _pressAt;
         private float _powerAt;
+        private float _overlapAt;
+        private int _overlaps;
         private Vector3[] _shape;
         private Part[] _parts;
         private double _bent;
@@ -346,12 +348,40 @@ namespace TorchshipFlightTest
                 Note(string.Format("power: {0:F1} units, controllable {1}", Amount(ship, "ElectricCharge"), ship.IsControllable));
             }
 
+            yield return CheckOverlap(next.ToString());
+
             // As a player: some seconds after it can be pressed.
             if (Get<bool>("_warping") || Get<object>("_task") != null || TimeWarp.CurrentRate > 1f) _pressAt = Time.realtimeSinceStartup + 4f;
             if (Time.realtimeSinceStartup < _pressAt) yield break;
             _pressAt = Time.realtimeSinceStartup + 4f;
             Call("WarpOn");
             if (Get<bool>("_warping")) Note(string.Format("pressed the warp button, {0:F0} s before: {1}", left, next));
+        }
+
+        /// <summary>Notes where KSP's own burn texts are, which BetterBurnTime also uses, and whether they touch the panel.</summary>
+        private IEnumerator CheckOverlap(string step)
+        {
+            var burn = FindObjectOfType<KSP.UI.Screens.Flight.NavBallBurnVector>();
+            if (burn == null || Time.realtimeSinceStartup < _overlapAt) yield break;
+            _overlapAt = Time.realtimeSinceStartup + 3f;
+            Rect area = Get<BurnPanel>("_panel").Area;
+            var mine = new Rect(area.x, Screen.height - area.yMax, area.width, area.height); // From the bottom of the screen.
+            Camera camera = KSP.UI.UIMasterController.Instance.uiCamera;
+            var found = new List<string>();
+            bool touches = false;
+            foreach (TMPro.TMP_Text text in burn.GetComponentsInChildren<TMPro.TMP_Text>())
+            {
+                if (!text.enabled || string.IsNullOrEmpty(text.text)) continue;
+                Vector3 low = camera.WorldToScreenPoint(text.transform.TransformPoint(text.textBounds.min));
+                Vector3 high = camera.WorldToScreenPoint(text.transform.TransformPoint(text.textBounds.max));
+                bool touch = mine.Overlaps(Rect.MinMaxRect(low.x, low.y, high.x, high.y));
+                touches |= touch;
+                found.Add(string.Format("{0} '{1}' x {2:F0} to {3:F0}, y {4:F0} to {5:F0}{6}", text.name, text.text, low.x, high.x, low.y, high.y, touch ? " TOUCHES" : string.Empty));
+            }
+
+            if (found.Count == 0) yield break;
+            Note(string.Format("burn texts at {0}, panel x {1:F0} to {2:F0}, y {3:F0} to {4:F0}: {5}", step, mine.xMin, mine.xMax, mine.yMin, mine.yMax, string.Join("; ", found.ToArray())));
+            if (_shots.Add("texts" + step + found.Count + (int)(mine.yMin / 20f))) Picture("texts" + ++_overlaps + "-" + step + (touches ? "-touch" : string.Empty));
         }
 
         /// <summary>Goes on from "state" with "plan", both from a corrections file, as if the game had been saved there.</summary>

@@ -70,6 +70,10 @@
       <HintPath>$(KspManaged)\UnityEngine.ImageConversionModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="Unity.TextMeshPro">
+      <HintPath>$(KspManaged)\Unity.TextMeshPro.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityEngine.UI">
       <HintPath>$(KspManaged)\UnityEngine.UI.dll</HintPath>
       <Private>false</Private>

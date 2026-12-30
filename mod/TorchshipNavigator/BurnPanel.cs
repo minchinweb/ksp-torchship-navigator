@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using KSP.UI;
 using KSP.UI.Screens.Flight;
+using TMPro;
 using UnityEngine;
 
 namespace TorchshipNavigator
@@ -23,10 +25,17 @@ namespace TorchshipNavigator
         // Sizes of the countdown's dots, from the last to go out to the first (pixels).
         private static readonly float[] DotSizes = { 9f, 9f, 9f, 6f, 6f, 6f, 6f, 3f, 3f, 3f };
 
+        private readonly List<TMP_Text> _texts = new List<TMP_Text>();
         private NavBall _navBall;
+        private NavBallBurnVector _burnTexts;
+        private float _nextLook;
+        private float _bottom = 4f;
         private GUIStyle _big;
         private GUIStyle _small;
         private GUIStyle _right;
+
+        /// <summary>Where it was last drawn (pixels, from the top left of the screen).</summary>
+        public Rect Area { get; private set; }
 
         /// <summary>What to show.</summary>
         public struct Content
@@ -70,9 +79,12 @@ namespace TorchshipNavigator
             Matrix4x4 oldMatrix = GUI.matrix;
             Color oldColor = GUI.color;
             float x = Mathf.Clamp(Middle() + NavBallHalf * scale, 0f, Screen.width - Width * scale);
-            GUI.matrix = Matrix4x4.TRS(new Vector3(x, Screen.height - (Height + 4f) * scale, 0f), Quaternion.identity, new Vector3(scale, scale, 1f));
+            KeepAboveTexts(scale);
+            float y = Screen.height - (Height + _bottom) * scale;
+            GUI.matrix = Matrix4x4.TRS(new Vector3(x, y, 0f), Quaternion.identity, new Vector3(scale, scale, 1f));
 
             float shown = content.Button != null ? Height : Height - 27f;
+            Area = new Rect(x, y, Width * scale, shown * scale);
             GUI.color = Backdrop;
             GUI.DrawTexture(new Rect(0f, 0f, Width, shown), Texture2D.whiteTexture);
             GUI.color = Good;
@@ -96,6 +108,25 @@ namespace TorchshipNavigator
             bool clicked = content.Button != null && GUI.Button(new Rect(Margin, 76f, inside, 23f), content.Button);
             GUI.matrix = oldMatrix;
             return clicked;
+        }
+
+        /// <summary>
+        /// Goes above the texts KSP has there for a maneuver node, which BetterBurnTime also shows without one. It then
+        /// stays there, as the texts come and go.
+        /// </summary>
+        private void KeepAboveTexts(float scale)
+        {
+            if (Time.realtimeSinceStartup < _nextLook || UIMasterController.Instance == null) return;
+            _nextLook = Time.realtimeSinceStartup + 0.5f;
+            if (_burnTexts == null) _burnTexts = Object.FindObjectOfType<NavBallBurnVector>();
+            if (_burnTexts == null) return;
+            _burnTexts.GetComponentsInChildren(_texts);
+            foreach (TMP_Text text in _texts)
+            {
+                if (!text.enabled || string.IsNullOrEmpty(text.text)) continue;
+                float top = UIMasterController.Instance.uiCamera.WorldToScreenPoint(text.transform.TransformPoint(text.textBounds.max)).y;
+                if (top > 0f && top < 0.5f * Screen.height) _bottom = Mathf.Max(_bottom, top / scale + 4f);
+            }
         }
 
         private static void DrawDots(Vector2 left, int count)
