@@ -331,6 +331,7 @@ namespace BrachistochroneSolver
 
             // Aim beside the body, where its pull then leads to the right closest approach.
             Vec3 excess = Vec3.Zero;
+            Vec3 previous = Vec3.Zero;
             Vec3 change = Vec3.Zero;
             double share = 0.6;
             bool known = false;
@@ -342,7 +343,14 @@ namespace BrachistochroneSolver
                 {
                     double before;
                     Vec3 beside;
-                    if (!TryEntry(excess, to, goal.Radius, goal.Normal, out beside, out before)) return false;
+                    if (!TryEntry(excess, to, goal.Radius, goal.Normal, out beside, out before))
+                    {
+                        // Too slow to pass that high. Go back, and take a smaller step.
+                        if (change.Length == 0.0) return false;
+                        share *= 0.5;
+                        excess = previous + share * change;
+                        continue;
+                    }
                     entry = goal.Time - before;
                     if (entry <= time) return false;
                     aim = to.Orbit.PositionAt(entry) + beside;
@@ -356,6 +364,7 @@ namespace BrachistochroneSolver
                 // arrival so does a smaller one, and then it swings back and forth.
                 if (Vec3.Dot(found - excess, change) < 0.0) share *= 0.5;
                 change = known ? found - excess : Vec3.Zero;
+                previous = excess;
                 excess = known ? excess + share * change : found;
                 if (!known)
                 {
