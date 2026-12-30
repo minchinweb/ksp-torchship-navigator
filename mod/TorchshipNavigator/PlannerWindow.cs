@@ -354,8 +354,14 @@ namespace TorchshipNavigator
         /// <summary>Warps to the next stop. Planning on the way stops it for a moment.</summary>
         private void WarpOn()
         {
+            Vessel vessel = FlightGlobals.ActiveVessel;
             double now = Planetarium.GetUniversalTime();
-            double? stop = HasPlanFor(FlightGlobals.ActiveVessel) ? WarpStop(now) : null;
+            double? stop = HasPlanFor(vessel) ? WarpStop(now) : null;
+
+            // Not in the middle of the flip.
+            Vector3d direction;
+            if (stop.HasValue && now >= _plan.StartTime && TryGetDirection(out direction)
+                && Vector3d.Angle(direction, vessel.ReferenceTransform.up) > AlignedWithin) stop = null;
             _warping = stop.HasValue && stop.Value - now > LeastWarp;
             if (_warping) TimeWarp.fetch.WarpTo(stop.Value);
         }
