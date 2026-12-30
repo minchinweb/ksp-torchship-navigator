@@ -335,7 +335,7 @@ namespace TorchshipFlightTest
         {
             string folder = Text("film", null) + "/";
             Directory.CreateDirectory(folder);
-            KSP.UI.UIMasterController.Instance.tooltipCanvas.enabled = false; PopupDialog.ClearPopUps();
+            KSP.UI.UIMasterController.Instance.tooltipCanvas.enabled = false; Set("_shown", to);
             FlightCamera camera = FlightCamera.fetch;
             FlightCamera.SetModeImmediate(FlightCamera.Modes.ORBITAL);
             float toward = 0f;
@@ -345,6 +345,7 @@ namespace TorchshipFlightTest
             {
                 while (ship != null && ship.state != Vessel.State.DEAD)
                 {
+                    foreach (PopupDialog popup in FindObjectsOfType<PopupDialog>()) popup.Dismiss(); // As the one Kopernicus opens.
                     double now = Planetarium.GetUniversalTime();
                     var burn = Get<BurnProgress>("_burn");
                     var plan = Get<TransferPlan>("_plan");

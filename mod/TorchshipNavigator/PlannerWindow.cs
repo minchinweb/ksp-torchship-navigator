@@ -31,6 +31,7 @@ namespace TorchshipNavigator
         // When another mod lets engines run in time warp: how long before the flip and the arrival to be out of
         // it (s).
         private const double FlipLead = 20.0;
+        private const double LongestFlip = 60.0;
         private const double ArrivalLead = 60.0;
 
         // Furthest that the ship may point from the burn in time warp (degrees).
@@ -975,7 +976,9 @@ namespace TorchshipNavigator
                 return string.Format("Burning {0:F0}° off course. Set SAS to Target.", off);
             }
 
-            bool flipping = _plan.FlipTime.HasValue && Math.Abs(now - _plan.FlipTime.Value) < 0.5 * TurnTime() + FlipLead;
+            // The plan itself forgets the flip as soon as a correction starts after it. A large ship takes half a minute.
+            double half = 0.5 * TurnTime();
+            bool flipping = _burn.Flip.HasValue && now > _burn.Flip.Value - half - FlipLead && now < _burn.Flip.Value + half + LongestFlip;
             return flipping ? "Flipping." : string.Format("Burning {0:F0}° off course. The ship turns too slowly. Start from a higher orbit, or add reaction wheels.", off);
         }
 
