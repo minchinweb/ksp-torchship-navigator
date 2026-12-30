@@ -17,6 +17,7 @@ namespace TorchshipNavigator
         // The green of KSP's own texts there, and orange for what needs attention.
         private static readonly Color Good = new Color(0.6f, 1f, 0.1f);
         private static readonly Color Bad = new Color(1f, 0.6f, 0.15f);
+        private static readonly Color Track = new Color(0.45f, 0.5f, 0.45f, 0.7f);
         private static readonly Color Backdrop = new Color(0f, 0f, 0f, 0.45f);
 
         // Sizes of the countdown's dots, from the last to go out to the first (pixels).
@@ -106,7 +107,7 @@ namespace TorchshipNavigator
         {
             if (Event.current.type != EventType.Repaint) return;
             Color old = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.6f);
+            GUI.color = Track;
             GUI.DrawTexture(bar, Texture2D.whiteTexture);
             GUI.color = Good;
             GUI.DrawTexture(new Rect(bar.x, bar.y, bar.width * content.Share, bar.height), Texture2D.whiteTexture);

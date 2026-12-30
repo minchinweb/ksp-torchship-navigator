@@ -411,9 +411,11 @@ namespace TorchshipNavigator
                 content.ShortOfFuel = _needed > _available;
                 content.DeltaV = string.Format(content.ShortOfFuel ? "{0:N0} m/s, short of fuel" : "{0:N0} m/s left", BurnProgress.DeltaVLeft(_plan, now));
 
+                // Not while turning: in time warp the ship would burn in the wrong direction.
+                bool ready = next == BurnProgress.Step.Start || content.Aligned;
                 double? stop = WarpStop(now);
                 if (_warping) content.Button = "Stop time warp";
-                else if (_task == null && TimeWarp.CurrentRateIndex == 0 && stop.HasValue && stop.Value - now > LeastWarp)
+                else if (ready && _task == null && TimeWarp.CurrentRateIndex == 0 && stop.HasValue && stop.Value - now > LeastWarp)
                 {
                     content.Button = next == BurnProgress.Step.Start ? "Warp to the burn" : next == BurnProgress.Step.Flip ? "Warp to the flip" : "Warp to the end";
                 }
