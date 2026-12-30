@@ -65,6 +65,49 @@ namespace BrachistochroneSolver.Tests
             Assert.InRange(rest.Legs[0].Plan.DeltaV, 0.9 * Math.Abs(shortBy), 2.0 * Math.Abs(shortBy) + 5.0);
         }
 
+        // Near the edge of the sphere of influence every new plan failed, for 50 minutes on the way to the Mun.
+        // Error: in speed after the first burn (m/s).
+        [Theory]
+        [InlineData("Mun", 3.0e5, 0.0)]
+        [InlineData("Mun", 3.0e5, 0.2)]
+        [InlineData("Mun", 2.2e5, 0.1)]
+        [InlineData("Minmus", 1.6e5, 0.1)]
+        [InlineData("Duna", 4.2e5, 0.02)]
+        public void Continue_WorksUpToTheEdge(string to, double radius, double error)
+        {
+            Dictionary<string, SystemBody> all = StockSystem.CreateWithDuna();
+            SystemBody kerbin = all["Kerbin"];
+            SystemBody target = all[to];
+            var bodies = new List<SystemBody>(all.Values);
+            var orbit = new KeplerOrbit(StockSystem.Circular(kerbin.Mu, 7.0e5, 1.0), kerbin.Mu, StartTime);
+            CoastTrip trip = CoastPlanner.Plan(orbit, orbit.Period, kerbin, StartTime, target, radius, bodies, 15.0)!;
+            TransferPlan first = trip.Legs[0].Plan;
+            double time = first.ArrivalTime;
+            var state = new State(first.Arrival.PositionAt(time), first.Arrival.VelocityAt(time) + error * new Vec3(0.6, -0.6, 0.5));
+            var ship = new FlightSimulation(bodies, kerbin, state, time, 15.0, double.PositiveInfinity, 1.0, Vec3.UnitX);
+            double begun = time;
+            int tried = 0;
+            var failed = new List<string>();
+            double planned = trip.Rest().DeltaV;
+            double highest = 0.0;
+            while (ship.Body != target)
+            {
+                // Smaller steps toward the end.
+                double left = Math.Max(0.0, (ship.State.Position + (ship.Body == target.Parent ? Vec3.Zero : ship.Body.Orbit.PositionAt(ship.Time)) - target.Orbit.PositionAt(ship.Time)).Length - target.SphereOfInfluence);
+                double step = Math.Min(0.02 * (trip.ArrivalTime - begun), 30.0 + 0.1 * left / 500.0);
+                ship.Burn(ship.Time + step, t => Vec3.UnitX, (t, p) => 0.0);
+                Assert.True(ship.Time < trip.ArrivalTime, "never got there");
+                CoastTrip? rest = CoastPlanner.Continue(ship.State, ship.Body, ship.Time, trip.Goal, 15.0);
+                tried++;
+                if (rest == null) failed.Add($"{trip.ArrivalTime - ship.Time:F0}");
+                else if (ship.Body != target) highest = Math.Max(highest, rest.DeltaV);
+            }
+
+            _output.WriteLine($"edge {to} {error}: {failed.Count} of {tried} failed, rest {planned:F0}, highest {highest:F0} m/s, at {string.Join(" ", failed.Take(6))} ... {string.Join(" ", failed.Skip(Math.Max(6, failed.Count - 6)))} s before arrival, in the sphere {trip.ArrivalTime - ship.Time:F0} s before");
+            Assert.Empty(failed);
+            Assert.InRange(highest, 0.0, 1.5 * planned + 150.0);
+        }
+
         // The engines stop for a few seconds in the first burn, and come back much weaker.
         [Fact]
         public void Burn_SurvivesStaging()

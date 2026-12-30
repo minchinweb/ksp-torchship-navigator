@@ -142,6 +142,16 @@ namespace BrachistochroneSolver
             double kick = time + CorrectionLead;
             if (body == goal.Body && body.Parent != null && goal.Place.Length == 0.0) return Approach(path, body, time, kick, goal, accel);
 
+            CoastTrip aimed = Aimed(path, body, centre, time, kick, goal, accel);
+            CoastTrip drift = goal.Body != centre ? Drift(ship, body, centre, time, goal, accel) : null;
+
+            // Close to the sphere of influence, aiming at a set time fails or costs far too much.
+            return aimed == null || (drift != null && drift.DeltaV + LeastCorrection < aimed.DeltaV) ? drift : aimed;
+        }
+
+        /// <summary>The rest of a trip when the ship corrects now, if it needs to.</summary>
+        private static CoastTrip Aimed(Conic path, SystemBody body, SystemBody centre, double time, double kick, CoastGoal goal, double accel)
+        {
             // Aim at the arrival again from a little further on.
             var there = new State(path.PositionAt(kick), path.VelocityAt(kick));
             Vec3 velocity;
@@ -158,6 +168,37 @@ namespace BrachistochroneSolver
 
             CoastLeg correction = Kick("Correction", path, new Conic(new State(there.Position, velocity), body.Mu, kick), kick, needed, body, accel, CorrectionShare);
             return correction != null ? new CoastTrip(reached, correction, last) : null;
+        }
+
+        /// <summary>
+        /// The rest of a trip when the ship coasts on into the sphere of influence and corrects there. Null when the
+        /// present path does not lead into it.
+        /// </summary>
+        private static CoastTrip Drift(State ship, SystemBody body, SystemBody centre, double time, CoastGoal goal, double accel)
+        {
+            State start;
+            double t;
+            if (!TryLeave(ship, time, body, centre, out start, out t)) return null;
+            var path = new Conic(start, centre.Mu, t);
+            SystemBody to = goal.Body;
+            double latest = goal.Time + 0.1 * (goal.Time - time);
+
+            // Each step covers half of the gap, so it cannot jump over the edge.
+            for (int i = 0; i < 200 && t < latest; i++)
+            {
+                var near = new State(path.PositionAt(t) - to.Orbit.PositionAt(t), path.VelocityAt(t) - to.Orbit.VelocityAt(t));
+                double gap = near.Position.Length - to.SphereOfInfluence;
+                if (gap < 1.0)
+                {
+                    var inside = new Conic(near, to.Mu, t);
+                    var reached = new CoastGoal(to, goal.Radius, goal.Normal, inside.PeriapsisTime, goal.Place);
+                    return inside.PeriapsisTime > t ? Approach(inside, to, t, t + CorrectionLead, reached, accel) : null;
+                }
+
+                t += 0.5 * gap / near.Velocity.Length;
+            }
+
+            return null;
         }
 
         /// <summary>The last burn, from where the present path leads.</summary>
@@ -427,18 +468,24 @@ namespace BrachistochroneSolver
         private static bool TryCoast(State ship, double time, SystemBody body, SystemBody centre, double until, out State end)
         {
             end = default(State);
-            double leave = time;
-            if (body != centre)
-            {
-                var escape = new Conic(ship, body.Mu, time);
-                double? edge = escape.TimeOutward(body.SphereOfInfluence);
-                if (!edge.HasValue || edge.Value >= until) return false;
-                leave = edge.Value;
-                ship = new State(escape.PositionAt(leave) + body.Orbit.PositionAt(leave), escape.VelocityAt(leave) + body.Orbit.VelocityAt(leave));
-            }
-
+            double leave;
+            if (!TryLeave(ship, time, body, centre, out ship, out leave) || (body != centre && leave >= until)) return false;
             end = new Conic(ship, centre.Mu, leave).StateAt(until);
             return !double.IsNaN(end.Position.X);
+        }
+
+        /// <summary>State relative to the centre once only the centre pulls. That is at once when the ship is there already.</summary>
+        private static bool TryLeave(State ship, double time, SystemBody body, SystemBody centre, out State outside, out double leave)
+        {
+            outside = ship;
+            leave = time;
+            if (body == centre) return true;
+            var escape = new Conic(ship, body.Mu, time);
+            double? edge = escape.TimeOutward(body.SphereOfInfluence);
+            if (!edge.HasValue) return false;
+            leave = edge.Value;
+            outside = new State(escape.PositionAt(leave) + body.Orbit.PositionAt(leave), escape.VelocityAt(leave) + body.Orbit.VelocityAt(leave));
+            return true;
         }
 
         /// <summary>Body that both orbit, directly or as one of its moons. Null when they are further apart.</summary>

@@ -127,7 +127,7 @@ The launch button in the pad dialog only took clicks near its upper left corner 
 - **KSPedia:** `KSPediaPages` adds the chapter, `packaging/kspedia/draw.ps1` draws the pages.
 
 - **The normal, modded KSP:** tested from the release zip, with 38 other entries in GameData, among them Kopernicus, Outer Planets, RemoteTech, Kerbal Engineer and Trajectories. New sandbox, crewed Kerbal X from low Kerbin orbit to the Mun, stages dropped during the burns: 100.06 x 100.51 km. The mod threw no exceptions.
-- **A false alarm on every coast to the Mun:** for the last 50 minutes before its sphere of influence, no new plan is found, and the window says so again and again. Inside, one is found at once. The same was seen on the way to Duna. Worth fixing next.
+- **"Could not work out the rest of the trip" near the Mun: fixed.** For the last 50 minutes before its sphere of influence every new plan failed, because it had to be in a set place at a set second. Now the present path is followed to where it really enters (`CoastPlanner.Drift`). Test: `Continue_WorksUpToTheEdge`, with 31 to 39 failures per trip before in the cases logged, and none now. Not yet seen in KSP.
 
 ### Making a release
 

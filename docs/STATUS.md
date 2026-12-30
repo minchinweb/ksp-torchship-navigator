@@ -98,7 +98,7 @@ When the fuel does not cover a burn that never rests, or when the player asks, `
 
 - **Search.** Sudden kicks between the bodies' centres first (`Lambert`), over departure time, travel time and arrival place. The best few are then aimed exactly, with KSP's rule that one body pulls at a time.
 - **Burns.** Each kick becomes a burn that joins the coasting path at a set time, with `SolveBraking`. If it cannot catch up, as after staging, it only matches the speed (`SolveVelocity`).
-- **On the way** (`CoastPlanner.Continue`) the rest is planned again after each burn, on entering another sphere of influence, and after two thirds of each coast. Corrections under 0.15 m/s wait.
+- **On the way** (`CoastPlanner.Continue`) the rest is planned again after each burn, on entering another sphere of influence, and after two thirds of each coast. Corrections under 0.15 m/s wait. Close to the sphere of influence it coasts in first and corrects inside, when that is cheaper or nothing else works (`Drift`).
 - **In the mod**, `PlannerWindow.FollowTrip` does that, slows time warp before burns, and opens the throttle for them once the player has opened it.
 - **Departure.** The search prefers an earlier window that costs up to 5% more per round of windows. It leaves out burns all the way when the distance alone rules them out (`FuelBudget.IsHopeless`).
 - **Trips in steps** (`PlannerWindow.StepTo`): launch into a low orbit, coast to an orbit around the destination, land. Each step is planned when the one before it is over. The cost shown is that of all the steps left, with the landing at its cheapest.
