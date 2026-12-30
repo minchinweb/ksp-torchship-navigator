@@ -339,7 +339,7 @@ namespace TorchshipFlightTest
             }
 
             // As a player: some seconds after it can be pressed.
-            if (Get<bool>("_warping") || Get<object>("_task") != null || TimeWarp.CurrentRateIndex > 0) _pressAt = Time.realtimeSinceStartup + 4f;
+            if (Get<bool>("_warping") || Get<object>("_task") != null || TimeWarp.CurrentRate > 1f) _pressAt = Time.realtimeSinceStartup + 4f;
             if (Time.realtimeSinceStartup < _pressAt) yield break;
             _pressAt = Time.realtimeSinceStartup + 4f;
             Call("WarpOn");

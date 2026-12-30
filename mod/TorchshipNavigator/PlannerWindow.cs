@@ -284,7 +284,7 @@ namespace TorchshipNavigator
                 if (vessel.packed) vessel.ctrlState.mainThrottle = 0f;
             }
 
-            if (_warping && !TimeWarp.fetch.setAutoWarp && TimeWarp.CurrentRateIndex == 0) _warping = false;
+            if (_warping && !TimeWarp.fetch.setAutoWarp && TimeWarp.CurrentRate <= 1f) _warping = false;
             if (Waits) SlowWarp(now);
             if (_trip != null && FollowTrip(vessel, now)) return;
 
@@ -415,7 +415,7 @@ namespace TorchshipNavigator
                 bool ready = next == BurnProgress.Step.Start || content.Aligned;
                 double? stop = WarpStop(now);
                 if (_warping) content.Button = "Stop time warp";
-                else if (ready && _task == null && TimeWarp.CurrentRateIndex == 0 && stop.HasValue && stop.Value - now > LeastWarp)
+                else if (ready && _task == null && TimeWarp.CurrentRate <= 1f && stop.HasValue && stop.Value - now > LeastWarp)
                 {
                     content.Button = next == BurnProgress.Step.Start ? "Warp to the burn" : next == BurnProgress.Step.Flip ? "Warp to the flip" : "Warp to the end";
                 }
