@@ -15,9 +15,14 @@ namespace TorchshipNavigator
         private readonly PlannerWindow _window = new PlannerWindow();
         private ApplicationLauncherButton _button;
 
+        // The player hid KSP's screen elements (F2).
+        private bool _hidden;
+
         private void Start()
         {
             GameEvents.onGUIApplicationLauncherReady.Add(AddButton);
+            GameEvents.onHideUI.Add(HideAll);
+            GameEvents.onShowUI.Add(ShowAll);
             if (ApplicationLauncher.Ready)
             {
                 AddButton();
@@ -31,6 +36,8 @@ namespace TorchshipNavigator
             _window.DestroyGuidance();
             _window.LockKeys(false);
             GameEvents.onGUIApplicationLauncherReady.Remove(AddButton);
+            GameEvents.onHideUI.Remove(HideAll);
+            GameEvents.onShowUI.Remove(ShowAll);
             if (_button != null && ApplicationLauncher.Instance != null)
             {
                 ApplicationLauncher.Instance.RemoveModApplication(_button);
@@ -50,6 +57,16 @@ namespace TorchshipNavigator
                 null,
                 ApplicationLauncher.AppScenes.FLIGHT | ApplicationLauncher.AppScenes.MAPVIEW,
                 Icon);
+        }
+
+        private void HideAll()
+        {
+            _hidden = true;
+        }
+
+        private void ShowAll()
+        {
+            _hidden = false;
         }
 
         private void ShowWindow()
@@ -92,6 +109,7 @@ namespace TorchshipNavigator
 
         private void OnGUI()
         {
+            if (!_hidden) _window.DrawPanel();
             _window.DrawMap();
             _window.Draw();
         }

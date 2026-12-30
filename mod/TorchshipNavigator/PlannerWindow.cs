@@ -39,6 +39,13 @@ namespace TorchshipNavigator
         // Real time that must be left at a rate of time warp, or else a slower one is chosen (s).
         private const double WarpStep = 5.0;
 
+        // Nearest stop worth a warp button (s), and the furthest off that counts as pointing right (degrees).
+        private const double LeastWarp = 15.0;
+        private const double AlignedWithin = 3.0;
+
+        // The panel counts down to the flip and the end of a burn for the last part of the way (s).
+        private const double CountdownTime = 60.0;
+
         // Mods that let engines run in time warp. They point the ship as SAS does, so at our stand-in target.
         private static readonly string[] WarpThrustMods = { "BackgroundThrust", "PersistentThrust" };
 
@@ -89,6 +96,13 @@ namespace TorchshipNavigator
         private bool _easeFlip = true;
         private bool _showOptions;
         private bool _guide = true;
+        private bool _showPanel = true;
+        private readonly BurnPanel _panel = new BurnPanel();
+        private readonly BurnProgress _burn = new BurnProgress();
+
+        // The panel's button started time warp, and planning on the way interrupted it.
+        private bool _warping;
+        private bool _resumeWarp;
 
         // Made on first use, once KSP has loaded all mods.
         private StockAlarmClock _stockClock;
@@ -252,7 +266,10 @@ namespace TorchshipNavigator
 
             if (_task != null)
             {
-                if (_task.IsCompleted) Finish();
+                if (!_task.IsCompleted) return;
+                Finish();
+                if (_resumeWarp && _task == null) WarpOn();
+                _resumeWarp = false;
                 return;
             }
 
@@ -267,6 +284,7 @@ namespace TorchshipNavigator
                 if (vessel.packed) vessel.ctrlState.mainThrottle = 0f;
             }
 
+            if (_warping && !TimeWarp.fetch.setAutoWarp && TimeWarp.CurrentRateIndex == 0) _warping = false;
             if (Waits) SlowWarp(now);
             if (_trip != null && FollowTrip(vessel, now)) return;
 
@@ -321,26 +339,109 @@ namespace TorchshipNavigator
         /// <summary>Whether another mod lets engines run in time warp.</summary>
         private static bool ThrustsInWarp { get; } = AssemblyLoader.loadedAssemblies.Any(a => WarpThrustMods.Contains(a.name));
 
+        /// <summary>When time warp must be over: before a burn, and before the flip and the end of a burn in time warp.</summary>
+        private double? WarpStop(double now)
+        {
+            if (now < _plan.StartTime) return _plan.StartTime - WarpLead;
+            if (!ThrustsInWarp || !_armed || now >= _plan.ArrivalTime) return null;
+
+            // The ship turns only outside of time warp.
+            double half = 0.5 * TurnTime();
+            bool flips = _plan.FlipTime.HasValue && now < _plan.FlipTime.Value + half + FlipLead;
+            return flips ? _plan.FlipTime.Value - half - FlipLead : _plan.ArrivalTime - ArrivalLead;
+        }
+
+        /// <summary>Warps to the next stop. Planning on the way stops it for a moment.</summary>
+        private void WarpOn()
+        {
+            double now = Planetarium.GetUniversalTime();
+            double? stop = HasPlanFor(FlightGlobals.ActiveVessel) ? WarpStop(now) : null;
+            _warping = stop.HasValue && stop.Value - now > LeastWarp;
+            if (_warping) TimeWarp.fetch.WarpTo(stop.Value);
+        }
+
+        /// <summary>Draws the panel beside the navball while there is a plan. Call from OnGUI.</summary>
+        public void DrawPanel()
+        {
+            Vessel vessel = FlightGlobals.ActiveVessel;
+            if (!HasPlanFor(vessel))
+            {
+                _burn.Clear();
+                return;
+            }
+
+            double now = Planetarium.GetUniversalTime();
+            _burn.Follow(_plan.StartTime, _plan.FlipTime, _plan.ArrivalTime, now);
+
+            // KSP's own burn indicator is in the same place.
+            bool node = vessel.patchedConicSolver != null && vessel.patchedConicSolver.maneuverNodes.Count > 0;
+            bool inside = CameraManager.Instance != null && CameraManager.Instance.currentCameraMode != CameraManager.CameraMode.Flight
+                && CameraManager.Instance.currentCameraMode != CameraManager.CameraMode.Map;
+            if (!_showPanel || node || inside) return;
+
+            Vector3d direction;
+            double off = TryGetDirection(out direction) ? Vector3d.Angle(direction, vessel.ReferenceTransform.up) : double.NaN;
+            var content = new BurnPanel.Content
+            {
+                Detail = _trip != null ? _trip.Legs[0].Name : "To " + Label(_planTarget, _wantedSite),
+                Share = float.NaN, Flip = float.NaN, Off = (float)off, Aligned = off < AlignedWithin, DeltaV = string.Empty,
+            };
+            if (IsDescending(now))
+            {
+                double height;
+                _site.DescentThrust(vessel, out height);
+                content.Title = "Landing";
+                content.DeltaV = string.Format("{0:N0} m up", height);
+            }
+            else if (_planFromBelow)
+            {
+                bool waiting = _launch != null && vessel.LandedOrSplashed && _launch.LiftOff > now + 1.0;
+                content.Title = waiting ? "Lift off in " + ShortTime(_launch.LiftOff - now) : vessel.LandedOrSplashed ? "Lift off now" : "Climbing";
+            }
+            else
+            {
+                BurnProgress.Step next = _burn.Next(now);
+                string name = next == BurnProgress.Step.Start ? "Burn in " : next == BurnProgress.Step.Flip ? "Flip in " : "Engines off in ";
+                content.Title = next == BurnProgress.Step.Over ? "Burn over" : name + ShortTime(_burn.NextTime(now) - now);
+                content.Share = (float)_burn.ShareAt(now);
+                if (_burn.Flip.HasValue) content.Flip = (float)_burn.ShareAt(_burn.Flip.Value);
+                double until = _burn.NextTime(now) - now;
+                if (next == BurnProgress.Step.Start) content.Detail += ", burn " + ShortTime(_burn.End - _burn.Start);
+                if (next == BurnProgress.Step.Start || until <= CountdownTime) content.Dots = BurnProgress.Dots(until);
+                content.ShortOfFuel = _needed > _available;
+                content.DeltaV = string.Format(content.ShortOfFuel ? "{0:N0} m/s, short of fuel" : "{0:N0} m/s left", BurnProgress.DeltaVLeft(_plan, now));
+
+                double? stop = WarpStop(now);
+                if (_warping) content.Button = "Stop time warp";
+                else if (_task == null && TimeWarp.CurrentRateIndex == 0 && stop.HasValue && stop.Value - now > LeastWarp)
+                {
+                    content.Button = next == BurnProgress.Step.Start ? "Warp to the burn" : next == BurnProgress.Step.Flip ? "Warp to the flip" : "Warp to the end";
+                }
+            }
+
+            if (!_panel.Draw(content)) return;
+            if (_warping)
+            {
+                _warping = false;
+                _resumeWarp = false;
+                TimeWarp.fetch.CancelAutoWarp(0, false);
+                TimeWarp.SetRate(0, false);
+            }
+            else
+            {
+                WarpOn();
+            }
+        }
+
+        private static string ShortTime(double seconds) => BurnProgress.Short(seconds, KSPUtil.dateTimeFormatter.Day);
+
         /// <summary>Slows time warp before a burn, and before the flip and the end of a burn in time warp.</summary>
         private void SlowWarp(double now)
         {
             if (TimeWarp.WarpMode != TimeWarp.Modes.HIGH || TimeWarp.CurrentRateIndex == 0) return;
-            double left;
-            if (now < _plan.StartTime)
-            {
-                left = _plan.StartTime - WarpLead - now;
-            }
-            else if (ThrustsInWarp && _armed && now < _plan.ArrivalTime)
-            {
-                // The ship turns only outside of time warp.
-                double half = 0.5 * TurnTime();
-                bool flips = _plan.FlipTime.HasValue && now < _plan.FlipTime.Value + half + FlipLead;
-                left = (flips ? _plan.FlipTime.Value - half - FlipLead : _plan.ArrivalTime - ArrivalLead) - now;
-            }
-            else
-            {
-                return;
-            }
+            double? stop = WarpStop(now);
+            if (!stop.HasValue) return;
+            double left = stop.Value - now;
 
             // By the rate chosen, not the present one, which takes a while to follow.
             int index = TimeWarp.CurrentRateIndex;
@@ -387,6 +488,7 @@ namespace TorchshipNavigator
             // In high warp a correction would be over before it is planned.
             if (TimeWarp.WarpMode == TimeWarp.Modes.HIGH && TimeWarp.CurrentRate > MostWarpToPlan)
             {
+                _resumeWarp = _warping;
                 TimeWarp.SetRate(0, true);
                 return true;
             }
@@ -529,6 +631,7 @@ namespace TorchshipNavigator
             node.AddValue("rest", _rest);
             node.AddValue("armed", _armed);
             node.AddValue("guide", _guide);
+            node.AddValue("panel", _showPanel);
             node.AddValue("stockAlarm", _stockAlarm);
             node.AddValue("kerbalAlarm", _kerbalAlarm);
             ITargetable destination = Destination();
@@ -567,6 +670,7 @@ namespace TorchshipNavigator
             node.TryGetValue("rest", ref _rest);
             node.TryGetValue("armed", ref _armed);
             node.TryGetValue("guide", ref _guide);
+            node.TryGetValue("panel", ref _showPanel);
             node.TryGetValue("stockAlarm", ref _stockAlarm);
             node.TryGetValue("kerbalAlarm", ref _kerbalAlarm);
             if (!node.HasValue("plan") || !node.HasNode("DESTINATION")) return;
@@ -830,6 +934,7 @@ namespace TorchshipNavigator
             bool guide = GUILayout.Toggle(_guide, "Point the target marker along the burn");
             if (guide && !_guide) _engage = true;
             _guide = guide;
+            _showPanel = GUILayout.Toggle(_showPanel, "Show the burn beside the navball");
             DrawAlarms();
         }
 
